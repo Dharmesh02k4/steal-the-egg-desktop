@@ -165,3 +165,6 @@ kbd{font:900 .91em var(--ui);display:inline-block;line-height:1;padding:.36em .5
 @media(max-aspect-ratio:86/100){#start .minor{width:100%;gap:.4em}#start .minor button{font-size:clamp(12px,3.5vw,17px)!important}#start #friends{font-size:calc(var(--size)*4.1);width:95%}#start #play{font-size:calc(var(--size)*3.75);width:95%}}
 @media(max-height:530px){#dialog.room{max-height:95dvh}#roomTag{font-size:12px}#dialog.room .fine{font-size:13px}}
 
+
+#touch,#touch button,#stick{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#touch button:active{transform:scale(.93)}

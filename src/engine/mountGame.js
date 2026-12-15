@@ -1172,21 +1172,23 @@ function drawHud(){
 }
 
 
-let previous='',closing=null,keys=new Set(),joy={x:0,z:0},finger={},pressed={},savedStyle=null,rebinding=null;
+let previous='',closing=null,keys=new Set(),joy={x:0,z:0},finger={},pressed={},savedStyle=null,rebinding=null,tapGrabUntil=0;
 const touchMode=()=>matchMedia('(pointer:coarse),(max-width:760px)').matches;
 const defaultKeys={up:'KeyW',left:'KeyA',down:'KeyS',right:'KeyD',sprint:'ShiftLeft',jump:'Space',grab:'KeyE',signal:'KeyQ',view:'KeyC'};
 let binds=read('keys',defaultKeys);
 function keyName(k){return k.replace('Key','').replace('Digit','').replace('ShiftLeft','Shift').replace('ShiftRight','R Shift').replace('Arrow','')}
 function bind(id,fn){$(id).onclick=fn}
 function show(id,on){$(id).hidden=!on}
-function clearKeys(){keys.clear();pressed={};joy.x=joy.z=0;finger={};$('stick').firstElementChild.style.transform='none'}
+function clearKeys(){keys.clear();pressed={};joy.x=joy.z=0;finger={};tapGrabUntil=0;$('stick').firstElementChild.style.transform='none'}
 function controls(p){
  const down=k=>keys.has(binds[k])||keys.has(k);
  let x=Number(down('right')||keys.has('ArrowRight'))-Number(down('left')||keys.has('ArrowLeft'))+joy.x;
  let z=Number(down('down')||keys.has('ArrowDown'))-Number(down('up')||keys.has('ArrowUp'))+joy.z;
  let sprint=down('sprint')||keys.has('ShiftRight')||hypot(joy.x,joy.z)>.66;
  let len=max(1,hypot(x,z)),v=(p.crow?4.8:p.egg>=0?3.6:sprint?4.2:2.74)/len;
- let out={dx:(cos(yaw)*x+sin(yaw)*z)*v,dz:(-sin(yaw)*x+cos(yaw)*z)*v,wants:down('grab'),jump:pressed.jump,tag:pressed.jump||pressed.grab,ping:pressed.signal||false};
+ if(pressed.jump||p.egg>=0||p.secured)tapGrabUntil=0;
+ let autoGrab=!p.crow&&p.egg<0&&!p.secured&&performance.now()<tapGrabUntil;
+ let out={dx:(cos(yaw)*x+sin(yaw)*z)*v,dz:(-sin(yaw)*x+cos(yaw)*z)*v,wants:down('grab')||autoGrab,jump:pressed.jump,tag:pressed.jump||pressed.grab,ping:pressed.signal||false};
  pressed={};return out
 }
 function orient(){
@@ -1343,18 +1345,30 @@ onWin('keyup',e=>{keys.delete(e.code);if(e.code==='Tab'&&(state==='scores'||net?
 onWin('blur',()=>{clearKeys();if(net){sendControl(true)}else if(state==='play'||state==='count')pause()});
 $('game').onpointerdown=e=>{
  if(!['menu','custom','play','count'].includes(state)||!$('modal').hidden)return;
- $('game').setPointerCapture(e.pointerId);finger[e.pointerId]={type:'look',x:e.clientX,y:e.clientY}
+ try{$('game').setPointerCapture(e.pointerId)}catch{}
+ finger[e.pointerId]={type:'look',x:e.clientX,y:e.clientY}
 };
 $('game').onwheel=e=>{if(!menuScene)zoom=clamp(zoom+e.deltaY*.0025,2.4,5.6)};
+$('touch').oncontextmenu=e=>e.preventDefault();
 function joystick(e){
  let a=$('stick').getBoundingClientRect(),x=(e.clientX-a.left-a.width/2)/(.39*a.width),z=(e.clientY-a.top-a.height/2)/(.39*a.height),d=max(1,hypot(x,z));joy={x:x/d,z:z/d};
+ if(hypot(joy.x,joy.z)>.45)tapGrabUntil=0;
  $('stick').firstElementChild.style.transform='translate('+joy.x*a.width*.31+'px,'+joy.z*a.height*.31+'px)'
 }
-for(let id of ['stick','act','jump','ping'])$(id).onpointerdown=e=>{
- e.preventDefault();$(id).setPointerCapture(e.pointerId);finger[e.pointerId]={type:id};
- if(id==='stick'){joystick(e);return}
- let key=id==='act'?(human.crow?'jump':'grab'):id==='ping'?'signal':id;keys.add(key);pressed[key]=true
-};
+for(let id of ['stick','act','jump','ping']){
+ $(id).oncontextmenu=e=>e.preventDefault();
+ $(id).onpointerdown=e=>{
+  e.preventDefault();
+  try{$(id).setPointerCapture(e.pointerId)}catch{}
+  finger[e.pointerId]={type:id};
+  if(id==='stick'){joystick(e);return}
+  let key=id==='act'?(human?.crow?'jump':'grab'):id==='ping'?'signal':id;
+  keys.add(key);pressed[key]=true;
+  if(id==='act'&&!human?.crow)tapGrabUntil=performance.now()+450;
+  if(id==='jump')tapGrabUntil=0;
+  if(net)sendControl()
+ };
+}
 onWin('pointermove',e=>{
  let f=finger[e.pointerId];if(!f)return;
  if(f.type==='look'){
