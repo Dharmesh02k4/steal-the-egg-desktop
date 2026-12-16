@@ -6,6 +6,7 @@ export default function GameHud() {
     <div id="hud" className="layer" hidden>
       <div id="labels" className="layer" />
       <div id="danger" className="layer" />
+      <canvas id="radar" width="240" height="240" aria-label="Crow Rush court map" hidden />
       <div id="stacks">
         <div className="chip" id="role" />
         <div className="chip" id="eggs" />

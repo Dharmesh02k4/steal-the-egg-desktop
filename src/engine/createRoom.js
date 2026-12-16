@@ -1,6 +1,9 @@
+import { chooseGuardTarget, shouldDodge } from './classicAI.js';
 import { resetPush, stepPush } from './push.js';
 
-export const ROOM_VERSION = 3;
+import { createRush, stepRush, NAMES, SEATS } from './rush.js';
+
+export const ROOM_VERSION = 4;
 
 // One authority per code, in the host's browser or a room server.
 // A connection has control of just one seat. Only this simulation may award eggs or points.
@@ -9,6 +12,7 @@ export function createRoom(code,send,drop,now=()=>Date.now()){
  const rand=Math.random,range=(a,b)=>a+rand()*(b-a),clamp=(x,a=0,b=1)=>min(b,max(a,x)),dist=(a,b)=>hypot(a.x-b.x,a.z-b.z),wrap=x=>atan2(sin(x),cos(x));
  const kits=[{top:0,cut:0,skin:0,glasses:1,hair:0,beard:0,gender:0},{top:2,cut:0,skin:1,glasses:2,hair:0,beard:1,gender:0},{top:1,cut:3,skin:2,glasses:0,hair:1,beard:0,gender:1},{top:4,cut:1,skin:3,glasses:0,hair:1,beard:0,gender:0},{top:5,cut:2,skin:4,glasses:0,hair:2,beard:0,gender:1}];
  const options={level:1},players=Array.from({length:5},(_,index)=>({index,score:0,person:false}));
+ let rush=false, raid=null;
  let phase='empty',roster=Array(5).fill(null),handles=new Map(),events=[],rounds=5,night=0,first=-1,serial=0,epoch=0,nextTick=now(),phaseEnd=0,paused=0,lastState=0;
  const idle=()=>({dx:0,dz:0,wants:false,tag:false,jump:false,ping:false,push:false});
  function cleanName(v){return String(v||'').normalize('NFKC').replace(/[^\p{L}\p{M}\p{N} ._-]/gu,'').trim().slice(0,16)}
@@ -26,6 +30,11 @@ export function createRoom(code,send,drop,now=()=>Date.now()){
 let defender,runners,human,tick=0,secured=0,eggs=[-1,-1,-1,-1],crowLines=[0,0,0,0],crowLineEnd=[0,0,0,0],crowLineProg=[0,0,0,0],matchRound=0,order=[],limit=4500,result=null,startAt=0,age=0;
 const fixed=1/60;
 function resetRound(){
+ if(rush){
+  raid=createRush(players,order);
+  tick=secured=0; eggs=raid.eggs; result=null;
+  return;
+ }
  defender=players[order[matchRound]];runners=Array.from({length:4},(_,i)=>players[order[(matchRound+1+i)%5]]);
  for(let p of players){
   let id=runners.indexOf(p),home=homes[id],x=home?.x??0,z=home?.z??-1.7;
@@ -67,31 +76,15 @@ function runAI(p){
  let l=hypot(dx,dz);
  if(wants||l<.08||p.hold>0)dx=dz=0;
  else{speed=min(speed,sqrt(max(0,l-.04)*29));dx*=speed/l;dz*=speed/l}
- if(p.egg>=0&&p.jumpCD===0&&d<1.15&&dist(p,defender)<1.41&&defender.recover===0&&!defender.person&&p.index%2===0)jump=true;
+ jump=shouldDodge(p,defender,runners);
  return {dx,dz,wants,jump}
 }
 function guardAI(c){
  let off=options.level;
- let d=hypot(c.x,c.z),on=c.axis;
- let force=c.center>34,call=human.ping>35;if(human.ping===120)c.commit=0;
- if(tick>=c.commit||force&&c.target?.near){
-  let target,runner;
-  if(!call&&tick>(off===2?78:125)){
-   let close=3.1;
-   for(let p of runners){
-    let v=hypot(p.x,p.z)+(p.secured?1.9:0)+(p.egg>=0?-.4:0)-(p.person?.38:0);
-    if(v<close){runner=p;close=v}
-   }
-  }
-  if(force)target={axis:on,value:1.58*Math.sign(c[on]||1)};
-  else if(runner&&hypot(runner.x,runner.z)<1.9){
-   let a=abs(runner.x)>abs(runner.z)?'x':'z';
-   target={axis:a,value:clamp(runner[a],-1.5,1.5),near:true};
-  }else{
-   let arms=call?['x','z']:['z','x','z','x'];let a=arms[c.route%arms.length];
-   target={axis:a,value:(call?(human[a]>0?-1:1):[-1,1,1,-1][c.route%4])*(call?3.1:range(1.72,2.8))};c.route++;
-  }
-  c.target=target;c.commit=tick+(force?37:target.near?[37,23,13][off]:call?58:[80,62,49][off])
+ const on=c.axis;
+ if(tick>=c.commit || (c.center>34&&c.target?.near) || human.ping===120){
+  c.target=chooseGuardTarget(c,runners,human,crowLines,crowLineEnd,off,tick);
+  c.commit=tick+(c.target.lure?35:c.target.near?[37,20,12][off]:[45,30,22][off])
  }
  let a=c.target.axis,val=c.target.value,dir=a===on?val-c[a]:-c[on];
  if(on!==a&&abs(c[on])<.065){c[on]=0;c.vx=c.vz=0;c.axis=a;on=a;dir=val}
@@ -155,6 +148,12 @@ function endRound(crowWins,reason,victim=null){
  finish(result)
 }
 function simulate(){
+ if(rush){
+  result=stepRush(raid,controls,eventFX);
+  tick=raid.tick; secured=raid.secured;
+  if(result)finish();
+  return;
+ }
  if(result||tick>=limit)return;
  tick++;
  human=runners.find(p=>p.person&&p.ping>35)||players.find(p=>p.person)||players[0];let inputs=players.map(p=>p.person?controls(p):p.crow?guardAI(p):runAI(p));
@@ -217,7 +216,7 @@ function simulate(){
 
  function greet(id){let seat=handles.get(id);send(id,{k:'welcome',v:ROOM_VERSION,code,seat,token:roster[seat].token})}
  function table(reason=''){
-  let data={k:'lobby',code,rounds,night,first,phase,reason,people:roster.map((s,i)=>s?{i,name:s.name,look:s.look,ready:s.ready,alive:!!s.id,bot:false}:{i,name:names[i],look:kits[i],bot:true,ready:true,alive:true})};
+  let data={k:'lobby',code,rush,rounds,night,first,phase,reason,people:roster.map((s,i)=>s?{i,name:s.name,look:s.look,ready:s.ready,alive:!!s.id,bot:false}:{i,name:NAMES[i],look:i<kits.length?kits[i]:{...kits[i%kits.length],top:i%6,hair:i%5},bot:true,ready:true,alive:true})};
   all(data)
  }
  function all(data){for(let s of roster)if(s?.id)send(s.id,data)}
@@ -228,7 +227,12 @@ function simulate(){
   if(phase!=='lobby'||pool.length<2||roster.some(s=>s&&(!s.ready||!s.id)))return;
   let crow=first===-2&&bot?bot.index:pool.includes(first)?first:pool[floor(rand()*pool.length)];
   order=[crow,...pool.filter(i=>i!==crow),...players.filter(p=>!roster[p.index]&&p.index!==crow).map(p=>p.index)];
-  for(let p of players){let s=roster[p.index];p.score=0;p.person=!!s;p.name=s?s.name:names[p.index]}
+  if(rush){
+   const candidates=order.slice(1).filter(i=>pool.length>=4 ? !!roster[i] : !roster[i]);
+   const partner=candidates[floor(rand()*candidates.length)];
+   order=[crow,partner,...order.slice(1).filter(i=>i!==partner)];
+  }
+  for(let p of players){let s=roster[p.index];p.score=0;p.person=!!s;p.name=s?s.name:NAMES[p.index]}
   matchRound=0;begin()
  }
  function begin(){
@@ -257,12 +261,22 @@ function simulate(){
   if(phase!=='empty'&&m.create)return reject(id,'This code is in use. Please create a new room.');
   if(phase!=='lobby'&&phase!=='empty')return reject(id,'This match has started. Join when the players are back in the room.');
   if(!name)return reject(id,'Enter a player name.');
-  slot=roster.indexOf(null);if(slot<0)return reject(id,'All five seats are taken.');
+  slot=roster.indexOf(null);if(slot<0)return reject(id,'All '+roster.length+' seats are taken.');
   const base=name.slice(0,12);let suffix=2;
   while(roster.some(s=>s&&s.name.toLowerCase()===name.toLowerCase()))name=base+' '+suffix++;
   let token=Array.from(crypto.getRandomValues(new Uint8Array(18)),a=>a.toString(16).padStart(2,'0')).join('');
   roster[slot]={id,name,look:cleanLook(m.look),token,ready:slot===0,last:now(),seq:0,ack:0,move:idle(),inputTime:0,rate:0,at:now()};
-  if(slot===0){night=m.night===1?1:0;phase='lobby'}
+  if(slot===0){
+   night=m.night===1?1:0;phase='lobby';
+   rush=m.rush===true;
+   if(rush){
+    rounds=1;
+    while(roster.length<SEATS){
+     players.push({index:roster.length,score:0,person:false});
+     roster.push(null);
+    }
+   }
+  }
   if(first===-2&&!roster.includes(null))first=-1;
   handles.set(id,slot);greet(id);table()
  }
@@ -278,9 +292,9 @@ function simulate(){
   if(phase==='lobby'){
    if(m.k==='ready'&&i!==0){s.ready=!!m.on;table()}
    if(i===0&&m.k==='settings'){
-    night=m.night===1?1:0;rounds=m.rounds===1?1:5;
-    first=Number.isInteger(m.first)&&((m.first===-2&&roster.includes(null))||m.first===-1||(m.first>=0&&m.first<5&&roster[m.first]))?m.first:-1;
-    for(let j=1;j<5;j++)if(roster[j])roster[j].ready=false;table()
+    night=m.night===1?1:0;rounds=rush||m.rounds===1?1:5;
+    first=Number.isInteger(m.first)&&((m.first===-2&&roster.includes(null))||m.first===-1||(m.first>=0&&m.first<roster.length&&roster[m.first]))?m.first:-1;
+    for(let j=1;j<roster.length;j++)if(roster[j])roster[j].ready=false;table()
    }
    if(i===0&&m.k==='start')start();
    return
@@ -317,7 +331,7 @@ function simulate(){
   let st={k:'state',n:++serial,epoch,phase,tick,matchRound,order,secured,eggs:eggs.slice(),lines:crowLines.slice(),lineEnd:crowLineEnd.slice(),lineProg:crowLineProg.map(v=>round(v*100)),until:max(0,phaseEnd-(paused||lastState)),events,
    lost:paused&&wait?[wait.name,max(0,wait.deadline-lastState)]:null,
    result:result?[result.crowWins,result.reason,result.victim?.index??-1]:null,
-   frames:players.map(p=>[round(p.x*1000),round(p.z*1000),round(p.y*1000),round(p.vx*1000),round(p.vz*1000),round(p.vy*1000),round(wrap(p.angle)*1000),p.egg,+p.secured,p.grab,p.hold,p.center,p.recover,p.wind,p.reach,p.land,p.ping,p.jumpCD,p.score,p.axis==='x'?1:0,+p.won,roster[p.index]?.ack||0,p.pushCD,p.charge,p.shield])};
+   frames:players.map(p=>[round(p.x*1000),round(p.z*1000),round(p.y*1000),round(p.vx*1000),round(p.vz*1000),round(p.vy*1000),round(wrap(p.angle)*1000),p.egg,+p.secured,p.grab,p.hold,p.center,p.recover,p.wind,p.reach,p.land,p.ping,p.jumpCD,p.score,p.axis==='x'?1:0,+p.won,roster[p.index]?.ack||0,p.pushCD,p.charge,p.shield,...(rush?[+p.crow,p.grace]:[])])};
   events=[];all(st)
  }
  function update(){

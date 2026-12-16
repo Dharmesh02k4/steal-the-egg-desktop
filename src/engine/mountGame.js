@@ -1,7 +1,10 @@
+import { createRush, stepRush, SEATS, GOAL, LIMIT, EDGE, RESCUE, PADS, NAMES, TAG_RANGE } from './rush.js';
+import { drawRadar } from './radar.js';
 import * as THREE from 'three';
 import { Peer } from 'peerjs';
 import { RoundedBoxGeometry } from './roundedBox.js';
 import { createRoom, ROOM_VERSION } from './createRoom.js';
+import { chooseGuardTarget, shouldDodge } from './classicAI.js';
 import { resetPush, stepPush, PUSH_RADIUS, WINDUP, COOLDOWN } from './push.js';
 
 export function mountStealTheEggGame() {
@@ -800,7 +803,7 @@ function lighting(night,menu){
  light.color.set(d?0xffc4cb:0xffebd7);light.intensity=d?1.41:2.06;
  if(menu){light.target.position.set(avatar.x,1,avatar.z);light.position.set(avatar.x-3,5,avatar.z+4);scene.fog=null}
  else{light.target.position.set(0,0,0);light.position.set(-5.1,9,4.6)}
- let r=menu?1.53:6.6;Object.assign(light.shadow.camera,{left:-r,right:r,top:r,bottom:-r});light.shadow.camera.updateProjectionMatrix();light.shadow.normalBias=menu?.003:.013;
+ let r=menu?1.53:rush?11:6.6;Object.assign(light.shadow.camera,{left:-r,right:r,top:r,bottom:-r});light.shadow.camera.updateProjectionMatrix();light.shadow.normalBias=menu?.003:.013;
 }
 function aspect(){return innerWidth/innerHeight}
 function resize(){
@@ -844,7 +847,23 @@ function ringTex(c,letter,full){
  c2.textAlign='center';c2.textBaseline='middle';c2.font='120px Lilita';c2.fillStyle='#ffffff';c2.fillText(letter,0,4);
  let tex=texture(cv);return new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false})
 }
-const pushRings=[];
+const pushRings=[],tagRings=[];
+function configureCourt(large){
+ const scale=large?EDGE/4:1;
+ world.scale.setScalar(scale);
+ court.scale.setScalar(1/scale);
+ camera.far=115*scale;camera.updateProjectionMatrix();
+ for(const [i,pad] of pads.entries()){
+  const h=(large?PADS:homes)[i];
+  pad.position.x=h.x;pad.position.z=h.z;
+  pad.scale.setScalar(large?1.22:1);
+ }
+ for(const item of [...crowLineStrips,...crowBeacons])item.visible=!large;
+ for(const item of [...crowLineFills,...tagRings,...pushRings])item.visible=false;
+ for(const badge of badges)badge.hidden=true;
+ $('hud').classList.toggle('rush',large);
+ show('radar',large);
+}
 function circle(p,r,color,y,w=.017){
  let a=mesh(p,new T.RingGeometry(r-w,r+w,72),basic(color),0,y,0);a.rotation.x=-PI/2;return a
 }
@@ -866,7 +885,9 @@ function buildCourt(){
  glowRing=circle(court,.92,0xfff3a0,.012);
  homeRing=circle(court,.696,0xfff260,.017,.029);
  alertRing=circle(court,.85,0xff314b,.021,.024);
- for(let i=0;i<5;i++){
+ for(let i=0;i<SEATS;i++){
+  const tag=circle(court,TAG_RANGE,0xff314b,.023,.02);
+  tag.visible=false;tagRings.push(tag);
   const ring=circle(court,PUSH_RADIUS,0x39fff0,.034,.031);
   ring.visible=false;pushRings.push(ring);
  }
@@ -893,13 +914,13 @@ function buildCourt(){
   motes=new T.Points(mg2,new T.PointsMaterial({color:0xfff1c4,size:.065,transparent:true,opacity:.52,depthWrite:false}));
   court.add(motes);
  }
- for(let i=0;i<5;i++){
+ for(let i=0;i<SEATS;i++){
   let el=document.createElement('span');el.className='badge';$('labels').appendChild(el);badges.push(el)
  }
  court.visible=false;
 }
 function initCamera(){
- yaw=atan2(human.x,human.z);pitch=options.night?.315:.47;zoom=4.08;followX=human.x;followZ=human.z;camReady=true;camera.clearViewOffset();camera.aspect=aspect();camera.fov=aspect()<.86?66:53
+ yaw=atan2(human.x,human.z);pitch=rush?.64:options.night?.315:.47;zoom=rush?5.6:4.08;followX=human.x;followZ=human.z;camReady=true;camera.clearViewOffset();camera.aspect=aspect();camera.fov=aspect()<.86?66:53
 }
 function gameCamera(dt){
  let m=human;
@@ -907,7 +928,7 @@ function gameCamera(dt){
  let sw=sin(yaw),cw=cos(yaw),k=options.motion?17:100;
  let lead=options.motion?.18:0;
  followX=damp(followX,m.x+m.vx*lead,k,dt);followZ=damp(followZ,m.z+m.vz*lead,k,dt);
- let d=min(zoom*(aspect()<.86?1.21:1), max(2.4,(7-max(abs(followX),abs(followZ)))/cos(pitch))),x=followX,z=followZ,sh=aspect()<.86?.58:1.07;
+ let d=min(zoom*(aspect()<.86?1.21:1), max(2.4,((rush?12:7)-max(abs(followX),abs(followZ)))/cos(pitch))),x=followX,z=followZ,sh=aspect()<.86?.58:1.07;
  let spd=hypot(m.vx,m.vz),bob=options.motion&&m.y===0?sin((m.rig?.phase||0)*TAU*2)*clamp(spd/4.2)*.026:0,dip=options.motion?-clamp(m.land/8)*.055:0;
  let aimY=.99+.37*m.y+bob+dip,pan=.92;
  camera.position.set(x+d*sw*cos(pitch)+cw*sh,aimY+d*sin(pitch),z+d*cw*cos(pitch)-sw*sh);
@@ -921,10 +942,34 @@ function project(x,y,z){
 function label(el,j){
  el.style.left=j.x+'px';el.style.top=j.y+'px';el.hidden=j.behind
 }
+// Keep the closest threats and carriers readable when players crowd the nest.
+function spreadBadges(){
+ const placed=[];
+ const priority=p=>(p.crow&&!p.recover?0:p.egg>=0?1:2);
+ const visible=players.filter(p=>!badges[p.index].hidden);
+ visible.sort((a,b)=>priority(a)-priority(b)||dist(a,human)-dist(b,human));
+ for(const p of visible){
+  const el=badges[p.index],x=parseFloat(el.style.left),w=12+el.textContent.length*3.6;
+  let y=parseFloat(el.style.top);
+  if(x<0||x>innerWidth||y>innerHeight){el.hidden=true;continue}
+  let tries=0;
+  while(tries<3 && placed.some(b=>abs(x-b.x)<w+b.w && abs(y-b.y)<24)){
+   y-=25;tries++;
+  }
+  if(tries===3||y<38){el.hidden=true;continue}
+  el.style.marginLeft='0';el.style.top=y+'px';placed.push({x,y,w});
+ }
+}
 function visuals(dt){
  gameCamera(dt);let c=defender;
  for(let p of players){
   let r=p.rig;pose(r,p,time,dt);
+  const tag=tagRings[p.index];
+  tag.visible=rush && p.crow && state!=='end';
+  if(tag.visible){
+   tag.position.set(p.x,.023,p.z);
+   tag.material.color.setHex(p.recover||p.center>=60?0x9fadc3:p.wind?0xffbd26:0xff324e);
+  }
   const ring=pushRings[p.index];
   ring.visible=state==='play'&&p.pushCD>COOLDOWN-WINDUP-9;
   if(ring.visible){
@@ -935,28 +980,37 @@ function visuals(dt){
   let a=badges[p.index],pos=project(p.x,p.y+2.075,p.z);
   if(p===human){a.hidden=true;continue}
   let status=p.charge?'Push!':p.ping>61?'Here!':p.crow?(p.center>=48?'Blocked':p.recover?'Recovering':'Crow'):p.home.name+(p.secured?' ✓':p.egg>=0?' •':'');
+  if(rush && !p.charge && p.ping<=60){
+   status=p.crow?(p.recover?'Rest':p.captain?'Captain':'Crow'):(p.grace&&human.crow?'Shield':p.home.name)+(p.egg>=0?' •':'');
+  }
   if(net&&!net.table.people[p.index].bot)status+=' · '+p.name.slice(0,10);
   if(a.textContent!==status)a.textContent=status;
   a.style.background=p.crow?'#dc293f':colors[p.home.i];label(a,pos);
+  if(rush){
+   if(p.grace)a.style.background='#127978';
+   if(p.crow && p.recover)a.style.background='#6c7593';
+   if(dist(p,human)>8 && !p.crow && p.egg<0)a.hidden=true;
+  }
   let near=dist(p,human)<.58;
   if(near){a.style.marginLeft=(p.crow?44:-37)+'px'}else a.style.marginLeft='0';
   // Fade an intervening runner when they would block the camera.
   let dz=(p.x-human.x)*sin(yaw)+(p.z-human.z)*cos(yaw),dx=(p.x-human.x)*cos(yaw)-(p.z-human.z)*sin(yaw);
   let hide=dz>1.19&&abs(dx-.26*dz)<.54&&dz<zoom;
-  r.root.visible=!hide;if(hide&&p.crow){a.hidden=false;a.style.left="50%";a.style.top="78%";a.textContent="Crow behind!"}else if(hide)a.hidden=true
+  r.root.visible=!hide;if(hide&&p.crow&&!rush){a.hidden=false;a.style.left="50%";a.style.top="78%";a.textContent="Crow behind!"}else if(hide)a.hidden=true
  }
  for(let i=0;i<4;i++){
-  let h=homes[i],e=nestEggs[i],p=runners[i];
+  let e=nestEggs[i];
   e.position.y=.274+.031*sin(time*3+i);e.rotation.y=time*.54+i;
-  e.visible=eggs[i]===-1;banked[i].visible=p.secured;pads[i].rotation.z=yaw;
+  e.visible=eggs[i]===-1;banked[i].visible=!rush&&runners[i].secured;pads[i].rotation.z=yaw;
  }
+ if(rush)spreadBadges();
  let pulse=sin(time*5);
- glowRing.scale.setScalar(.97+.038*pulse);homeRing.visible=!human.crow;
- if(!human.crow){homeRing.position.x=human.home.x;homeRing.position.z=human.home.z;homeRing.scale.setScalar(1+.036*pulse)}
+ glowRing.scale.setScalar(rush?1.4/.92:.97+.038*pulse);homeRing.visible=!human.crow;
+ if(!human.crow){homeRing.position.x=human.home.x;homeRing.position.z=human.home.z;homeRing.scale.setScalar((rush?1.2:1)+.036*pulse)}
  alertRing.position.set(c.x,.023,c.z);alertRing.material.color.set(c.center>=48?0xabb7d5:c.recover?0xffba62:0xff2b39);
- alertRing.visible=!c.recover||c.recover%10<7;
+ alertRing.visible=!rush&&(!c.recover||c.recover%10<7);
  const armDirs=[[0,1],[0,-1],[1,0],[-1,0]];
- for(let i=0;i<4;i++){
+ if(!rush)for(let i=0;i<4;i++){
   let done=!!crowLines[i],ended=!!crowLineEnd[i],prog=done?1:clamp(crowLineProg[i]||0);
   let [ax,az]=armDirs[i];
   if(crowLineStrips[i]){
@@ -1010,12 +1064,27 @@ function updateParticles(dt){
 const homes=[[-3,-3],[3,-3],[-3,3],[3,3]].map(([x,z],i)=>({x,z,i,name:'ABCD'[i]})),origin={x:0,z:0},names=['You','Kabir','Mira','Dev','Anya'];
 let defender,runners,human,tick=0,secured=0,eggs=[-1,-1,-1,-1],crowLines=[0,0,0,0],crowLineEnd=[0,0,0,0],crowLineProg=[0,0,0,0],matchRound=0,order=[],limit=4500,result=null,startAt=0,age=0;
 const fixed=1/60;
+let rush=false,raid=null;
 function initPlayers(){
- if(!players.length)players=[hero,...kits.map(c=>character(c))].map((rig,i)=>({rig,person:i===0,index:i,name:names[i],score:0}));
+ const count=rush?SEATS:5;
+ while(players.length>count)disposeRig(players.pop().rig);
+ while(players.length<count){
+  const i=players.length;
+  const look=i<=4?kits[i-1]:{...kits[(i-1)%4],top:i%6,hair:i%5};
+  players.push({rig:i?character(look):hero,person:i===0,index:i,name:NAMES[i],score:0});
+ }
  human=players[0]
 }
 function newMatch(which){
- initPlayers();mode=which;matchRound=0;order=[1,2,3,4];
+ rush=which==='rush'||which==='hunt';
+ initPlayers();mode=which;matchRound=0;
+ if(rush){
+  order=players.slice(1).map(p=>p.index);
+  for(let i=order.length-1;i>0;i--){let j=floor(rand()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+  order.splice(which==='hunt'?0:2,0,0);
+  nextRound();return;
+ }
+ order=[1,2,3,4];
  for(let i=3;i>0;i--){let j=floor(rand()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
  if(mode==='crow')order.unshift(0);
  else if(mode==='match')order.splice(1+floor(rand()*4),0,0);
@@ -1024,6 +1093,14 @@ function newMatch(which){
  nextRound()
 }
 function resetRound(){
+ limit=rush?LIMIT:4500;
+ if(rush){
+  raid=createRush(players,order);
+  tick=secured=0;eggs=raid.eggs;result=null;
+  defender=players[order[0]];runners=players.filter(p=>!p.crow);
+  return;
+ }
+ raid=null;
  defender=players[order[matchRound]];runners=Array.from({length:4},(_,i)=>players[order[(matchRound+1+i)%5]]);
  for(let p of players){
   let id=runners.indexOf(p),home=homes[id],x=home?.x??0,z=home?.z??-1.7;
@@ -1065,31 +1142,15 @@ function runAI(p){
  let l=hypot(dx,dz);
  if(wants||l<.08||p.hold>0)dx=dz=0;
  else{speed=min(speed,sqrt(max(0,l-.04)*29));dx*=speed/l;dz*=speed/l}
- if(p.egg>=0&&p.jumpCD===0&&d<1.15&&dist(p,defender)<1.41&&defender.recover===0&&defender.index!==0&&p.index%2===0)jump=true;
+ jump=shouldDodge(p,defender,runners);
  return {dx,dz,wants,jump}
 }
 function guardAI(c){
  let off=options.level;
- let d=hypot(c.x,c.z),on=c.axis;
- let force=c.center>34,call=human.ping>35;if(human.ping===120)c.commit=0;
- if(tick>=c.commit||force&&c.target?.near){
-  let target,runner;
-  if(!call&&tick>(off===2?78:125)){
-   let close=3.1;
-   for(let p of runners){
-    let v=hypot(p.x,p.z)+(p.secured?1.9:0)+(p.egg>=0?-.4:0)-(p.index===0?.38:0);
-    if(v<close){runner=p;close=v}
-   }
-  }
-  if(force)target={axis:on,value:1.58*Math.sign(c[on]||1)};
-  else if(runner&&hypot(runner.x,runner.z)<1.9){
-   let a=abs(runner.x)>abs(runner.z)?'x':'z';
-   target={axis:a,value:clamp(runner[a],-1.5,1.5),near:true};
-  }else{
-   let arms=call?['x','z']:['z','x','z','x'];let a=arms[c.route%arms.length];
-   target={axis:a,value:(call?(human[a]>0?-1:1):[-1,1,1,-1][c.route%4])*(call?3.1:range(1.72,2.8))};c.route++;
-  }
-  c.target=target;c.commit=tick+(force?37:target.near?[37,23,13][off]:call?58:[80,62,49][off])
+ const on=c.axis;
+ if(tick>=c.commit || (c.center>34&&c.target?.near) || human.ping===120){
+  c.target=chooseGuardTarget(c,runners,human,crowLines,crowLineEnd,off,tick);
+  c.commit=tick+(c.target.lure?35:c.target.near?[37,20,12][off]:[45,30,22][off])
  }
  let a=c.target.axis,val=c.target.value,dir=a===on?val-c[a]:-c[on];
  if(on!==a&&abs(c[on])<.065){c[on]=0;c.vx=c.vz=0;c.axis=a;on=a;dir=val}
@@ -1153,6 +1214,15 @@ function endRound(crowWins,reason,victim=null){
  finish(result)
 }
 function simulate(){
+ if(rush){
+  const wasCrow=human.crow;
+  raid.level=options.level;
+  result=stepRush(raid,controls,eventFX);
+  tick=raid.tick;secured=raid.secured;
+  if(human.crow!==wasCrow)refreshRole();
+  if(result)finish(result);
+  return;
+ }
  if(result||tick>=limit)return;
  tick++;
  let inputs=players.map(p=>p===human?controls(p):p.crow?guardAI(p):runAI(p));
@@ -1235,6 +1305,14 @@ function music(){
 }
 function message(str,secs=1.2){$('message').textContent=str;noticeUntil=time+secs}
 function eventFX(kind,p){
+ if(kind==='convert'||kind==='rescue'){
+  const saved=kind==='rescue';
+  particles(p,saved?0x45ffe0:0xff3c57,22,1.35);
+  if(p===human){
+   melody(saved?[523,784,1047]:[660,440,294],.11,.22);
+   message(saved?'Rescued! Run for eggs':'Crow! Tag to share the win',2);
+  }else if(time>=noticeUntil)message(p.name+(saved?' is back!':' joined the Crows'),.9);
+ }
  if(kind==='charge'){
   tone(320,780,.27,.075,'triangle');
   if(!human.crow&&p!==human&&dist(p,human)<PUSH_RADIUS+.55)message('Jump to dodge!',.4)
@@ -1246,9 +1324,9 @@ function eventFX(kind,p){
   else if(p===human)message('Pushed!',.65)
  }
  if(kind==='grab'){particles(p,0xffc532,19);melody([587,880,1175],.062,p===human?.22:.064);if(p===human)message('Got it! Back to '+p.home.name)}
- if(kind==='home'){particles(p,0x7bffb1,24);melody([784,988,1175,1568],.075);message((p===human?'You':p.name)+' secured an egg')}
+ if(kind==='home'&&(!rush||p===human||time>=noticeUntil)){particles(p,0x7bffb1,24);melody([784,988,1175,1568],.075);message((p===human?'You':p.name)+' secured an egg')}
  if(kind==='tag'){particles(p,0xff463b,22);tone(620,89,.23,.19,'triangle');tone(388,57,.32,.36,'sine',.07)}
- if(kind==='miss'){tone(346,78,.22,.16,'triangle');if(defender===human)message('Missed!',.55)}
+ if(kind==='miss'&&(!rush||p===human)){tone(346,78,.22,.16,'triangle');if(p===human)message('Missed!',.55)}
  if(kind==='jump'||kind==='land'||kind==='step'){
   if(kind==='land'||kind==='step')particles(p,0xffe6b5,kind==='land'?6:2,.45);
   if(p!==human)return;
@@ -1264,7 +1342,10 @@ function setText(id,t){let el=$(id);if(el.textContent!==t)el.textContent=t}
 function drawHud(){
  let p=human,c=defender,distC=dist(p,c),d=hypot(p.x,p.z),left=Math.ceil((limit-tick)/60),hint='',amt=0;
  setText('timer',floor(left/60)+':'+String(left%60).padStart(2,'0'));$('timer').style.color=left<=10?'#ff7559':'white';
- let text=icon('egg')+' '+eggs.filter(i=>i===-1).length+' left&nbsp; '+runners.map(r=>'<b class="'+(r.secured?'safe':r.egg>=0?'carry':'')+'">'+r.home.name+(r.secured?'✓':r.egg>=0?'•':'')+'</b>').join('');
+ const crowCount=rush?players.filter(v=>v.crow).length:1;
+ const available=eggs.includes(-1);
+ if(rush)drawRadar($('radar'),players,p,yaw,available);
+ let text=rush?icon('egg')+' '+secured+'/'+GOAL+' <b class="countCrows">'+crowCount+' Crows</b>':icon('egg')+' '+eggs.filter(i=>i===-1).length+' left&nbsp; '+runners.map(r=>'<b class="'+(r.secured?'safe':r.egg>=0?'carry':'')+'">'+r.home.name+(r.secured?'✓':r.egg>=0?'•':'')+'</b>').join('');
  if($('eggs').dataset.old!==text){$('eggs').innerHTML=text;$('eggs').dataset.old=text}
  let countdown=state==='count',runner=!p.crow;
  if(runner){
@@ -1277,7 +1358,30 @@ function drawHud(){
  $('message').hidden=state!=='play'||time>=noticeUntil;
  $('danger').style.opacity=p.crow||c.recover||c.center>=48?0:clamp(1.55-distC)*.89;
  let to=p.egg>=0?p.home:origin;
- if(p.crow){
+ if(rush){
+  const gap=players.reduce((best,v)=>v.crow===p.crow||(!p.crow&&v.recover)?best:min(best,dist(p,v)),Infinity);
+  $('danger').style.opacity=p.crow||p.grace||d<1.4?0:clamp(2.05-gap)*.66;
+  if(p.crow){
+   if(p.recover)hint='Tag ready in '+(p.recover/60).toFixed(1)+'s';
+   else if(p.center>=60)hint='Leave the nest to tag';
+   else if(p.wind)hint='Tagging!';
+   else if(tick<180)hint='Runners shielded · '+Math.ceil((180-tick)/60)+'s';
+   else if(gap<=TAG_RANGE&&!players.some(v=>!v.crow&&!v.grace&&v.y<=.39&&hypot(v.x,v.z)>=1.4&&dist(v,p)<=TAG_RANGE))hint='Find an unshielded runner';
+   else hint=gap<=TAG_RANGE?'Tag now!':'Catch '+(SEATS-crowCount)+' runners';
+  }else if(p.egg>=0){
+   hint=p.hold?'Banking egg…':'Home '+p.home.name+' · '+dist(p,p.home).toFixed(1)+' m';
+   amt=p.hold/8;
+  }else if(d<=1 && available){
+   hint=p.grab?'Grabbing!':touchMode()?'Tap Grab':'Hold '+keyName(binds.grab)+' to grab';
+   amt=p.grab/5;
+  }else{
+   const next=max(...eggs.filter(v=>v< -1));
+   hint=available?'Nest · '+d.toFixed(1)+' m':Number.isFinite(next)?'Next egg in '+Math.ceil((-next-1)/60)+'s':'Cover the carriers';
+  }
+  if(!p.crow&&crowCount===SEATS-1&&p.egg<0)hint=available?'Last runner! Get an egg':'Last runner! Wait for an egg';
+  if(!p.crow&&p.grace)hint+=' · Shield '+Math.ceil(p.grace/60)+'s';
+  if(!p.crow&&!p.grace&&p.egg>=0&&(secured%RESCUE===RESCUE-1||crowCount===SEATS-1)&&crowCount>2)hint+=' · Rescue!';
+ }else if(p.crow){
   if(c.center>=48)hint='Leave the nest to tag again';
   else if(c.wind)hint='Tagging!';
   else if(c.recover){hint='Recovering';amt=1-c.recover/36}
@@ -1292,7 +1396,7 @@ function drawHud(){
  else if(d<=.9){hint=p.grab?'Grabbing!':touchMode()?'Tap Grab':'Press '+keyName(binds.grab)+' to grab';amt=p.grab/5}
  else hint=(d<1.8?(touchMode()?'Tap Grab':'Press '+keyName(binds.grab)):'Reach the nest')+'  ·  '+d.toFixed(1)+' m';
  $('prompt').hidden=countdown||state==='end';setText('hint',hint);$('fill').style.width=(100*amt)+'%';
- let target=$('target');target.hidden=!runner||p.secured||dist(p,to)<1.29||countdown;
+ let target=$('target');target.hidden=!runner||p.secured||(rush&&p.egg<0&&!available)||dist(p,to)<1.29||countdown;
  if(!target.hidden){
   let j=project(to.x,.7,to.z);
   let off=j.behind||j.x<40||j.x>innerWidth-40||j.y>innerHeight*.78||j.y<92;
@@ -1329,9 +1433,13 @@ function controls(p){
  pressed={};return out
 }
 function orient(){
- if(human.crow)yaw=human.axis==='z'?(human.z<0?PI:0):(human.x<0?-PI/2:PI/2);
+ if(rush&&human.crow){
+  const prey=players.filter(p=>!p.crow).sort((a,b)=>dist(human,a)-dist(human,b))[0];
+  if(prey)yaw=atan2(human.x-prey.x,human.z-prey.z)
+ }
+ else if(human.crow)yaw=human.axis==='z'?(human.z<0?PI:0):(human.x<0?-PI/2:PI/2);
  else{let to=human.egg>=0?human.home:origin;yaw=atan2(human.x-to.x,human.z-to.z)}
- pitch=options.night?.315:.47;zoom=4.08
+ pitch=rush?.64:options.night?.315:.47;zoom=rush?5.6:4.08
 }
 function closeDialog(){let cb=closing;closing=null;rebinding=null;show('modal',false);if(cb)cb()}
 function dialog(title,content,close,style=''){
@@ -1368,6 +1476,7 @@ function wardrobe(){
 }
 function cancelLook(){cfg=savedStyle;changeHero();mainMenu()}
 function mainMenu(){
+ rush=false;raid=null;configureCourt(false);
  dismiss();state='menu';menuScene=true;menuDirty=true;dragAngle=-.36;clearKeys();
  for(let id of ['menu','spin','tools','bg'])show(id,true);
  for(let id of ['hud','wardrobe'])show(id,false);
@@ -1376,13 +1485,17 @@ function mainMenu(){
 }
 function setup(){
  let choice=(id,name,d,i)=>'<button class="modeBtn '+(id==='quick'?'first':'')+'" id="'+id+'">'+icon(i)+'<span><strong>'+name+'</strong><small>'+d+'</small></span></button>';
- dialog('Choose a mode','<p>One player · Four bots · 75 seconds a round</p>'+choice('quick','Runner','Steal one egg and get back home.','egg')+choice('crow','Crow','Guard the nest and tag a runner.','hand')+choice('match','Five rounds','Play every role and compete for points.','cup')+field('Court',segmented('night',['Sunset Court','Galaxy Court'],options.night)),()=>{});
+ dialog('Choose a mode','<section class="rushCard"><strong>Crow Rush <em>12 players</em></strong><p>Bank '+GOAL+' eggs in 90 seconds. Tags turn runners into Crows. Every third egg can rescue two teammates.</p><div>'+btn('rush','Run for eggs')+btn('hunt','Play as Crow','blue')+'</div></section><small>Classic · One player and four bots</small>'+choice('quick','Runner','Steal one egg and get back home.','egg')+choice('crow','Crow','Guard the nest and tag a runner.','hand')+choice('match','Five rounds','Play every role and compete for points.','cup')+field('Court',segmented('night',['Sunset Court','Galaxy Court'],options.night)),()=>{});
+ $('dialog').classList.add('modes');
  choose('dialog',(k,v)=>{options[k]=v;save('prefs',options);menuDirty=true;setup()});
- for(let a of ['quick','crow','match'])bind(a,()=>{dismiss();newMatch(a)})
+ for(let a of ['quick','crow','match','rush','hunt'])bind(a,()=>{dismiss();newMatch(a)})
 }
 function how(cb=()=>{}){
  let h=(i,a)=>'<div class="rule">'+icon(i)+'<div>'+a+'</div></div>';
- dialog('How to play',h('egg','<strong>Runner</strong> · Hold '+(touchMode()?'Grab':'<kbd>'+keyName(binds.grab)+'</kbd>')+' at the nest for 0.3 seconds. Stand on your letter for 0.4 seconds. All four runners must bring an egg home.')+
+ dialog('How to play',h('team','<strong>Crow Rush</strong> · Two Crows roam the court. Touch a runner or use Tag to recruit them. Jump to dodge. Bank '+GOAL+' eggs in 90 seconds. Every third egg or a delivery by the last runner rescues up to two players.')+
+ h('cup','<strong>Rush scoring</strong> · Get 2 points per egg, 1 per tag and 3 for a win. If you switch to the Crows, tag someone to share their win.')+
+ h('eye','<strong>Radar</strong> · White is you, red is a Crow and blue is another runner. Follow gold to the nest or your letter. The nest and a brief shield protect runners from tags.')+
+ h('egg','<strong>Classic runner</strong> · Hold '+(touchMode()?'Grab':'<kbd>'+keyName(binds.grab)+'</kbd>')+' at the nest for 0.3 seconds. Stand on your letter for 0.4 seconds. All four runners must bring an egg home.')+
  h('hand','<strong>Crow</strong> · Stay on the cross. '+(touchMode()?'Tap Tag':'Press <kbd>'+keyName(binds.jump)+'</kbd>')+' within the red ring. A tag or timeout wins the round. Staying in the nest blocks your tag after 0.8 seconds.')+
  h('jump',touchMode()?'Push the stick to its edge to sprint. Tap jump to dodge, or signal to distract the Crow.':'Move with <b>WASD</b> or arrows. Hold <b>'+keyName(binds.sprint)+'</b> to sprint. <b>'+keyName(binds.jump)+'</b> jumps over tags and <b>'+keyName(binds.signal)+'</b> signals a distraction.')+
  h('hand','<strong>Push</strong> · '+(touchMode()?'Tap Push':'Press <kbd>'+keyName(binds.push)+'</kbd>')+' to shove nearby runners. Jump out of a cyan ring to dodge. Push a carrier toward home for a boost! Recharges in 4 seconds.')+
@@ -1407,18 +1520,27 @@ function legend(){
  $('legend').innerHTML=e(['up','left','down','right'].map(k=>keyName(binds[k])).join(''),'Move')+(p.crow?'':e(keyName(binds.sprint),'Sprint'))+e(keyName(binds.jump),p.crow?'Tag':'Jump')+(p.crow?'':e(keyName(binds.grab),'Hold to grab')+e(keyName(binds.signal),'Signal')+e(keyName(binds.push),'<b id="pushLabel">Push</b>'))+e('Drag','Look')+e(keyName(binds.view),'Face goal')
 }
 function nextRound(){
- clearKeys();resetRound();dismiss();noticeUntil=0;previous='';
+ clearKeys();resetRound();configureCourt(rush);dismiss();noticeUntil=0;previous='';
  world.visible=true;court.visible=true;menuScene=false;$('veil').classList.add('play');
  for(let e of fx)e.a.removeFromParent();fx=[];
  for(let id of ['menu','tools','spin','bg'])show(id,false);
  show('hud',true);for(let p of players)showCharacter(p.rig,true);
- initCamera();resize();lighting(options.night,false);legend();
+ initCamera();resize();lighting(options.night,false);refreshRole();
+ state='count';startAt=3;acc=0;last=performance.now();tone(520,520,.15);
+ drawHud()
+}
+function refreshRole(){
+ legend();
  let guard=human.crow;
  $('role').innerHTML=icon(guard?'hand':'egg')+(guard?'Crow':'Runner '+human.home.name);
  setText('round',mode==='match'?'Round '+(matchRound+1)+'/5':'Time');
  setText('guide',guard?'Run all 4 red lines start-to-end to turn them green & tag runners!':'Snatch an egg fast and return to '+human.home.name);
  setText('act',guard?'TAG':'GRAB');$('act').setAttribute('aria-label',guard?'Tag':'Grab');show('ping',!guard);show('jump',!guard);show('push',!guard);
- state='count';startAt=3;acc=0;last=performance.now();tone(520,520,.15)
+ if(rush){
+  setText('round','Crow Rush');
+  setText('guide',guard?'Tag runners to grow your flock':'Bank '+GOAL+' eggs together · Avoid the Crows');
+  if(guard)tapGrabUntil=0;
+ }
 }
 function board(){
  return [...players].sort((a,b)=>b.score-a.score).map(p=>'<div class="row" style="color:'+(p===human?'#ffd237':'white')+'"><span>'+p.name+' · '+(p.crow?'Crow':p.home.name)+'</span><span>'+p.score+' pts</span></div>').join('')
@@ -1444,10 +1566,11 @@ function finish(r){
 }
 function showResult(){
  state='result';let won=human.won,match=mode==='match',more=match&&matchRound<4;
- let best=max(...players.map(p=>p.score)),title=result.crowWins?'Crow wins!':'Runners win!';
+ let best=max(...players.map(p=>p.score)),title=result.crowWins?(rush?'Crows win!':'Crow wins!'):'Runners win!';
  let winners=players.filter(p=>p.score===best);
  let summary=match&&!more?'<p>'+(winners.length>1?'Joint winners · ':'Winner · ')+winners.map(p=>p.name).join(', ')+'</p>':'';
- dialog(match&&!more?'Final scores':title,summary+'<p>'+result.reason+'<br>'+secured+' / 4 eggs secured · '+(won?'You earned '+(human.crow?4:1)+' pt'+(human.crow?'s':''):'No points this round')+'</p>'+(match?board():'')+btn('next',more?'Next round':match?'Rematch':'Play again')+ghost('menuAgain','Main menu'),null,'gold');
+ if(rush)summary='<p>'+result.reason+'<br>'+human.score+' points · '+(won?'You won!':human.crow&&result.crowWins?'Tag a runner to share the win':'Try again')+'</p>';
+ dialog(match&&!more?'Final scores':title,rush?summary+btn('next','Play again')+ghost('menuAgain','Main menu'):summary+'<p>'+result.reason+'<br>'+secured+' / 4 eggs secured · '+(won?'You earned '+(human.crow?4:1)+' pt'+(human.crow?'s':''):'No points this round')+'</p>'+(match?board():'')+btn('next',more?'Next round':match?'Rematch':'Play again')+ghost('menuAgain','Main menu'),null,'gold');
  bind('next',()=>{if(more){matchRound++;nextRound()}else newMatch(mode)});bind('menuAgain',mainMenu)
 }
 function soundIcon(){$('sound').innerHTML=icon(options.sound?'sound':'muted')}
@@ -1565,7 +1688,7 @@ function connectRoom(start,onmessage,status,fail){
   if(m.k==='closed'||m.k==='reject'){finish(String(m.why||'Room closed.'));return}
   lastSeen=Date.now();
   if(m.k==='welcome'){
-   if(m.code!==code||m.v!==ROOM_VERSION||!Number.isInteger(m.seat)||m.seat<0||m.seat>4)return finish('Room version mismatch.');
+   if(m.code!==code||m.v!==ROOM_VERSION||!Number.isInteger(m.seat)||m.seat<0||m.seat>=SEATS)return finish('Room version mismatch.');
    ready=welcomed=true;trying=0;start.token=m.token;start.create=false;
    clearTimeout(timed);clearTimeout(retry);
    if(!host)status('link',mode)
@@ -1679,7 +1802,7 @@ function connectRoom(start,onmessage,status,fail){
   });
   current.on('call',c=>c.close());
   current.on('connection',c=>{
-   if(!isCurrent()||!host||clients.size>=8||c.serialization!=='json'){c.close();return}
+   if(!isCurrent()||!host||clients.size>=SEATS+3||c.serialization!=='json'){c.close();return}
    let id='rtc-'+randomID(18);clients.set(id,c);
    let first=true;
    const gone=()=>{if(clients.delete(id)&&!stopped)authority.disconnect(id)};
@@ -1701,7 +1824,7 @@ function connectRoom(start,onmessage,status,fail){
     if(host&&typeof m.from==='string'&&/^[A-Z2-9]{18}$/.test(m.from)){
      if(m.discover){radio.postMessage({to:m.from,here:true});return}
      if(m.data&&!m.data.create){
-      if(m.data.k==='hello'&&locals.size<7)locals.add(m.from);
+      if(m.data.k==='hello'&&locals.size<SEATS+3)locals.add(m.from);
       if(locals.has(m.from))authority.input(m.from,m.data)
      }
     }else if(!host&&m.to===tabID){
@@ -1746,17 +1869,17 @@ function friends(code='',why=''){
  let text='<div class="field"><strong><label for="nickname">Your name</label></strong><input type="text" maxlength="16" autocomplete="off" id="nickname" placeholder="Player name" value="'+escapeText(nick)+'"></div>';
  let join=field('<label for="joinCode">'+(code?'Room code':'Or join with a code')+'</label>','<div id="joinRow"><input type="text" maxlength="7" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="6 letters or digits" id="joinCode" value="'+escapeText(code)+'">'+btn('joinRoom','Join','blue')+'</div>');
  dialog(code?'Join a room':'Play with friends',
-  '<p>2–5 players · Bots fill open seats</p>'+text+(code?'':btn('createRoom',icon('team')+'Create room'))+join+'<span role="status" id="joinInfo">'+escapeText(why)+'</span>'+
+  '<p>2–12 players · Bots fill open seats</p>'+text+(code?'':btn('createRush',icon('team')+'Crow Rush · 12 players')+btn('createRoom','Classic · 5 players','blue'))+join+'<span role="status" id="joinInfo">'+escapeText(why)+'</span>'+
   (code?ghost('allRooms','Create a different room'):'')+'<div class="fine">'+(SERVER_MODE?'Live rooms run on this game server.':'Keep the host’s tab open. Online rooms use PeerJS to connect players directly. Share codes only with friends.')+'</div>',()=>{trimHash()});
  $('dialog').classList.add('friends');
- let submit=creating=>{
+ let submit=(creating,large=false)=>{
   let name=nickname($('nickname').value);
   if(!name){setText('joinInfo','Enter your player name first.');$('nickname').focus();return}
   let id=creating?randomID(6):$('joinCode').value.toUpperCase().replace(/[\s-]/g,'');
   if(!validCode(id)){setText('joinInfo','Use the six characters from the host’s room.');$('joinCode').focus();return}
-  save('online',{name});openRoom(id,name,creating)
+  save('online',{name});openRoom(id,name,creating,large)
  };
- if(!code)bind('createRoom',()=>submit(true));else bind('allRooms',()=>{trimHash();friends()});
+ if(!code){bind('createRoom',()=>submit(true));bind('createRush',()=>submit(true,true))}else bind('allRooms',()=>{trimHash();friends()});
  bind('joinRoom',()=>submit(false));
  $('nickname').onkeydown=e=>{if(e.key==='Enter')submit(!code&&!$('joinCode').value)};
  $('joinCode').onkeydown=e=>{if(e.key==='Enter')submit(false)};
@@ -1779,12 +1902,12 @@ function exitRoom(why='',voluntary=true){
  networkHome();net=null;trimHash();
  if(why)friends(room.seat===0||room.creating?'':room.code,why)
 }
-function openRoom(code,name,creating){
+function openRoom(code,name,creating,large){
  if(net)return;
  const n=net={code,name,creating,seat:-1,epoch:null,seq:0,serial:0,localNight:options.night,kind:'pending',phase:'joining',table:null,team:false,frames:null,latency:null,overlay:'',lost:false};
  dialog(creating?'Opening room':'Joining room','<p>Room '+code+'</p><p id="joinProgress" role="status">Connecting…</p>'+ghost('cancelConnect','Cancel'),()=>exitRoom());
  bind('cancelConnect',closeDialog);
- n.link=connectRoom({code,create:creating,name,look:{...cfg},night:options.night},
+ n.link=connectRoom({code,create:creating,rush:large,name,look:{...cfg},night:options.night},
   m=>{if(n===net)incoming(m)},
   (kind,value)=>{
    if(n!==net)return;
@@ -1813,7 +1936,7 @@ function incoming(m){
   n.lost=false;n.seat=m.seat;n.seq=0;n.lastInput=null;syncNotice('');return
  }
  if(m.k==='lobby'){
-  if(!Array.isArray(m.people)||m.people.length!==5||m.code!==n.code||n.seat<0)return;
+  if(!Array.isArray(m.people)||m.people.length!==(m.rush?SEATS:5)||m.code!==n.code||n.seat<0||n.seat>=m.people.length)return;
   if(!m.people.every(p=>p&&typeof p.name==='string'&&p.name.length<=16&&p.look&&typeof p.look==='object'))return;
   for(const p of m.people)p.look={...p.look,top:clamp(p.look.top|0,0,5),cut:clamp(p.look.cut|0,0,3),skin:clamp(p.look.skin|0,0,4),hair:clamp(p.look.hair|0,0,4),glasses:clamp(p.look.glasses|0,0,2),gender:+(p.look.gender===1),beard:+(p.look.beard===1)};
   m.rounds=m.rounds===1?1:5;
@@ -1824,8 +1947,8 @@ function incoming(m){
   }
   return
  }
- if(m.k==='state'&&n.table&&m.n>n.serial&&m.frames?.length===5&&m.frames.every(a=>Array.isArray(a)&&a.length===25&&a.every(Number.isFinite))){
-  if(!Array.isArray(m.order)||m.order.length!==5||new Set(m.order).size!==5||!m.order.every(i=>Number.isInteger(i)&&i>=0&&i<5))return;
+ if(m.k==='state'&&n.table&&m.n>n.serial&&m.frames?.length===n.table.people.length&&m.frames.every(a=>Array.isArray(a)&&a.length===(n.table.rush?27:25)&&a.every(Number.isFinite))){
+  if(!Array.isArray(m.order)||m.order.length!==m.frames.length||new Set(m.order).size!==m.frames.length||!m.order.every(i=>Number.isInteger(i)&&i>=0&&i<m.frames.length))return;
   if(!Number.isInteger(m.matchRound)||m.matchRound<0||m.matchRound>=n.rounds||!Array.isArray(m.eggs)||m.eggs.length!==4||!Number.isInteger(m.secured)||!Number.isInteger(m.tick))return;
   if(!Array.isArray(m.events)||m.events.length>64||!m.events.every(e=>Array.isArray(e)&&Number.isInteger(e[1])))return;
   n.serial=m.n;syncState(m)
@@ -1841,20 +1964,21 @@ function lobbyUI(room){
   (person?'<span class="rdy '+(!p.ready||!p.alive?'wait':'')+'">'+(!p.alive?'Rejoining…':p.ready?'Ready':'Waiting')+'</span>':'<span class="rdy" style="color:#adbfdd">Open seat</span>')+'</div>'
  }).join('');
  let opt=(value,name,chosen)=>'<option value="'+value+'" '+(chosen===value?'selected':'')+'>'+escapeText(name)+'</option>';
- let crows=opt(-1,'Random player',room.first)+room.people.map((p,i)=>p.bot?'':opt(i,p.name,room.first)).join('')+(count<5?opt(-2,'A bot',room.first):'');
- let panel='<div id="gameSetup"><label>Court<select id="mapPick">'+opt(0,'Sunset Court',room.night)+opt(1,'Galaxy Court',room.night)+'</select></label><label>Match<select id="lenPick">'+opt(5,'5 rounds',room.rounds)+opt(1,'1 round',room.rounds)+'</select></label><label class="firstCrow">First Crow<select id="crowPick">'+crows+'</select></label></div>';
+ let crows=opt(-1,'Random player',room.first)+room.people.map((p,i)=>p.bot?'':opt(i,p.name,room.first)).join('')+(count<room.people.length?opt(-2,'A bot',room.first):'');
+ let panel='<div id="gameSetup"><label>Court<select id="mapPick">'+opt(0,'Sunset Court',room.night)+opt(1,'Galaxy Court',room.night)+'</select></label><label>Match<select id="lenPick" '+(room.rush?'disabled':'')+'>'+(room.rush?opt(1,'Crow Rush',1):opt(5,'5 rounds',room.rounds)+opt(1,'1 round',room.rounds))+'</select></label><label class="firstCrow">First Crow<select id="crowPick">'+crows+'</select></label></div>';
  let starting=room.first===-2?'A bot':room.first===-1?'Random player':room.people[room.first]?.name;
  let info=room.reason||(count<2?'Invite a friend to start.':!ready?(host?'Waiting for everyone to get ready.':me.ready?'Waiting for the other players.':'Ready up to let the host start.'):'Everyone is ready!');
  const oldScroll=$('dialog').scrollTop;
- dialog('Friends room',
+ dialog(room.rush?'Crow Rush':'Friends room',
   '<div class="invite"><div><small>Room code</small><button title="Copy room code" id="roomCode">'+n.code+'</button></div><button id="invite" class="ghost">'+icon('copy')+(location.protocol==='file:'?'Copy code':'Copy invite')+'</button></div>'+
-  '<input hidden readonly id="inviteFail"><div id="roomStatus"><span>'+count+' / 5 players</span><em id="wireState"></em></div><div class="seats">'+seats+'</div>'+
+  '<input hidden readonly id="inviteFail"><div id="roomStatus"><span>'+count+' / '+room.people.length+' players</span><em id="wireState"></em></div><div class="seats">'+seats+'</div>'+
+  (room.rush?'<div class="rushRules">Two Crows start. Tags switch teams. Bank '+GOAL+' eggs to win. Every third egg rescues up to two runners.</div>':'')+
   (host?panel:'<div class="fine">'+(room.night?'Galaxy Court':'Sunset Court')+' · '+room.rounds+(room.rounds===1?' round':' rounds')+' · First Crow · '+escapeText(starting)+'</div>')+
   '<div id="roomHint" role="status">'+escapeText(info)+'</div><small id="roomIssue"></small>'+
   (host?btn('beginOnline',icon('play')+'Start match'):btn('readyUp',me.ready?'Cancel ready':icon('check')+'Ready up',me.ready?'blue':'')),
   ()=>confirmLeave()
  );
- $('dialog').classList.add('room');$('dialog').scrollTop=oldScroll;
+ $('dialog').classList.add('room');$('dialog').classList.toggle('bigRoom',!!room.rush);$('dialog').scrollTop=oldScroll;
  refreshStatus();
  bind('roomCode',()=>copyInvite(n.code,true));bind('invite',()=>copyInvite(inviteURL(n.code),false));
  if(host){
@@ -1892,9 +2016,10 @@ function netBegin(s){
  if(!net.team)createTeam();
  let n=net;
  n.epoch=s.epoch;n.seq=0;n.overlay='';n.frames=null;n.previous=null;n.inputs=[];n.lastInput=null;n.lost=false;n.resultShown=false;n.samples=[];n.frozen=false;
- mode=n.rounds===1?'quick':'match';matchRound=s.matchRound;order=s.order.slice();nextRound();
+ rush=!!n.table.rush;
+ mode=rush?'rush':n.rounds===1?'quick':'match';matchRound=s.matchRound;order=s.order.slice();nextRound();
  $('hud').classList.add('multiplayer');show('roomTag',true);renderTag();syncNotice('');
- setText('round',n.rounds===5?'Round '+(matchRound+1)+'/5':'Time')
+ setText('round',rush?'Crow Rush':n.rounds===5?'Round '+(matchRound+1)+'/5':'Time')
 }
 function sendControl(force=false){
  let n=net;if(!n?.team||n.lost||n.frozen||n.phase!=='play')return;
@@ -1921,6 +2046,11 @@ function syncState(s){
   let f=n.frames[p.index];
   Object.assign(p,{vx:f[3]/1000,vz:f[4]/1000,vy:f[5]/1000,egg:f[7],secured:!!f[8],grab:f[9],hold:f[10],center:f[11],recover:f[12],wind:f[13],reach:f[14],land:f[15],ping:f[16],jumpCD:f[17],score:f[18],axis:f[19]?'x':'z',won:!!f[20]});
   p.pushCD=f[22]??0;p.charge=f[23]??0;p.shield=f[24]??0;
+  if(rush){
+   const changed=p.crow!==!!f[25];
+   p.crow=!!f[25];p.grace=f[26];
+   if(changed&&p===human)refreshRole();
+  }
   if(s.phase!=='play'||n.frozen||n.samples.length===1){p.x=f[0]/1000;p.z=f[1]/1000;p.y=f[2]/1000;p.angle=f[6]/1000}
   if(p===human)n.inputs=n.inputs.filter(v=>v.seq>f[21])
  }
@@ -1956,7 +2086,8 @@ function networkFrame(dt){
     const input=n.inputs.at(-1),l=clamp((now-input.at)*.001,0,.07);
     ix=clamp(input.dx-ux,-16*l,16*l)*l*.5;iz=clamp(input.dz-uz,-16*l,16*l)*l*.5
    }
-   let x=clamp(f[0]/1000+ux*ahead+ix,-4,4),z=clamp(f[1]/1000+uz*ahead+iz,-4,4);
+   const bound=rush?EDGE:4;
+   let x=clamp(f[0]/1000+ux*ahead+ix,-bound,bound),z=clamp(f[1]/1000+uz*ahead+iz,-bound,bound);
    p.x=damp(p.x,x,44,dt);p.z=damp(p.z,z,44,dt);
    p.y=damp(p.y,max(0,f[2]/1000+p.vy*ahead-9.9*ahead*ahead),44,dt);p.angle+=wrap(angle-p.angle)*clamp(dt*18)
   }
@@ -1966,13 +2097,13 @@ function networkFrame(dt){
  visuals(dt)
 }
 function scoreboard(){
- return '<div id="onlineStats">'+[...players].sort((a,b)=>b.score-a.score).map(p=>'<div class="row '+(p===human?'self':'')+'"><span>'+escapeText(p.name)+(p===human?' (you)':'')+' <small> · '+(p.crow?'Crow':p.home.name)+'</small></span><span>'+p.score+(p.score===1?' pt':' pts')+'</span></div>').join('')+'</div>'
+ return '<div id="onlineStats" class="'+(rush?'bigScores':'')+'">'+[...players].sort((a,b)=>b.score-a.score).map(p=>'<div class="row '+(p===human?'self':'')+'"><span>'+escapeText(p.name)+(p===human?' (you)':'')+' <small> · '+(p.crow?'Crow':p.home.name)+'</small></span><span>'+p.score+(p.score===1?' pt':' pts')+'</span></div>').join('')+'</div>'
 }
 function netResult(final){
  if(!net)return;state='result';net.overlay='result';
  let best=max(...players.map(p=>p.score)),winners=players.filter(p=>p.score===best).map(p=>escapeText(p.name));
- let title=result.crowWins?'Crow wins!':'Runners win!';
- let sub='<p>'+escapeText(result.reason)+' · '+secured+' / 4 secured</p>';
+ let title=result.crowWins?(rush?'Crows win!':'Crow wins!'):'Runners win!';
+ let sub=rush?'<p>'+escapeText(result.reason)+'<br>'+human.score+' points · '+(human.won?'You won!':human.crow&&result.crowWins?'Tag a runner to share the win':'Try again')+'</p>':'<p>'+escapeText(result.reason)+' · '+secured+' / 4 secured</p>';
  if(final&&net.rounds===5){title='Final scores';sub='<p>'+(winners.length>1?'Joint winners · ':'Winner · ')+winners.join(', ')+'</p>'}
  dialog(title,sub+scoreboard()+(final?((net.seat===0?btn('againRoom','Back to room'):'<p>Waiting for the host to return to the room.</p>')+ghost('endExit',net.seat===0?'Close room':'Leave room')):'<p>'+(matchRound+1===net.rounds?'Final scores':'Next round')+' in <strong id="nextIn"></strong></p>'),null,'gold');
  if(final){

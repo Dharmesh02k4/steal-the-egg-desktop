@@ -158,6 +158,13 @@ kbd{font:900 .91em var(--ui);display:inline-block;line-height:1;padding:.36em .5
 #roomHint{margin:10px 0 0;color:#ffdc81;font-size:14px;line-height:1.28;white-space:normal}
 #onlineStats .row{padding:8px 12px;margin:6px auto;background:#142947;border-radius:10px}
 #onlineStats .row.self{background:#385481;color:var(--gold)}
+#onlineStats.bigScores{max-height:44dvh;overflow:auto;touch-action:pan-y}
+#onlineStats.bigScores .row{margin:3px 0;padding:5px 9px;font-size:15px}
+@media(min-width:620px){
+ #dialog:has(.bigScores){width:min(600px,92vw)}
+ #onlineStats.bigScores{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
+ #onlineStats.bigScores .row{padding:8px 10px;margin:0}
+}
 #onlineStats .row span:first-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #onlineStats small{display:inline;color:#bcd6f6}
 #hud.multiplayer .badge{font-size:clamp(12px,1.85vh,17px);max-width:19vw;white-space:nowrap;overflow:hidden}
@@ -186,4 +193,51 @@ kbd{font:900 .91em var(--ui);display:inline-block;line-height:1;padding:.36em .5
   #touch #push{font-size:15px}
   #stick{width:clamp(96px,32vw,140px)}
   #prompt{bottom:calc(8vh + clamp(64px,20vw,90px) + clamp(48px,15vw,72px))}
+}
+
+.rushCard{border:2px solid #54dece;border-radius:20px;padding:14px 16px;margin:17px 0;background:linear-gradient(120deg,#154961,#143259);text-align:left}
+.rushCard strong{display:flex;align-items:center;justify-content:space-between;color:white;font:400 25px var(--bold)}
+.rushCard em{color:#92fff2;font:900 13px var(--ui);letter-spacing:.03em;text-transform:uppercase}
+#dialog .rushCard p,.rushRules{font-size:15px;line-height:1.3;margin:6px 0 12px;color:#d7f4ff}
+.rushCard div{display:flex;gap:10px}
+#dialog .rushCard .action{width:auto;flex:1;font-size:clamp(15px,4vw,20px);margin:0;padding:10px 4px}
+#dialog.bigRoom{width:min(630px,95vw)}
+.bigRoom .seats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.bigRoom .seat{gap:6px}
+.bigRoom .seat.bot .rdy{display:none}
+.bigRoom .rushRules{margin:12px 0}
+#radar{position:absolute;inset:auto 2vw 15vh auto;width:clamp(110px,18vh,166px);height:auto;border-radius:50%;background:#0f2341da;border:2px solid #acd9e7;box-shadow:0 4px 16px #19233c55}
+#eggs .countCrows{color:#ff969d}
+#hud.rush .badge{font-size:13px;padding:2px 6px}
+@media(pointer:coarse),(max-width:760px){
+ #radar{width:clamp(78px,16vh,128px);inset:calc(4vh + 42px) 2vw auto auto}
+ #hud.rush #guide{font-size:min(4vw,25px);top:32%}
+ #hud.rush #cue{top:39%}
+ #hud.rush #message{top:26%;font-size:15px}
+ #hud.rush .badge{font-size:11px;padding:2px 4px;min-width:22px}
+}
+@media(max-width:540px){
+ .bigRoom .seat .whoIcon,.bigRoom .seat .tag{display:none}
+ .bigRoom .seat .who,.bigRoom .seat .rdy{font-size:12px}
+ #hud.rush #eggs{font-size:12px;padding:5px 7px}
+ #hud.rush #role{font-size:14px}
+ #hud.rush #clock{font-size:20px}
+ #hud.rush #round{font-size:10px}
+ #hud.rush #prompt{font-size:14px}
+ #radar{width:90px}
+}
+#dialog.modes{width:min(470px,94vw)}
+.modes .modeBtn{padding:9px 14px;margin:9px 0}
+.modes .modeBtn strong{font-size:22px}
+.modes .field{margin:10px 0 0}
+.bigRoom .seat{padding:3px 8px}
+.bigRoom .whoIcon{width:24px;height:24px}
+#dialog.bigRoom #gameSetup{margin:8px 0;gap:6px}
+@media(max-height:780px){
+ #dialog.modes,#dialog.bigRoom{padding:14px 18px;max-height:95dvh}
+ .modes .rushCard{margin:8px 0 13px;padding:10px 14px}
+ .bigRoom .seats{gap:3px}
+ .bigRoom .rushRules{margin:6px 0;font-size:14px}
+ #dialog.bigRoom .invite{padding:6px 12px;margin:8px 0}
+ #dialog.bigRoom #roomStatus{margin:5px 0}
 }
