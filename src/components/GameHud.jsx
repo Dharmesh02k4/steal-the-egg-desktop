@@ -4,6 +4,9 @@ import Icon from './Icon.jsx';
 export default function GameHud() {
   return (
     <div id="hud" className="layer" hidden>
+      <div id="blackout" className="layer" hidden />
+      <div id="arcNotice" hidden />
+      <div id="powers" hidden>{Array.from({length:5},(_,i)=><button key={i} id={'power'+i} />)}</div>
       <div id="labels" className="layer" />
       <div id="danger" className="layer" />
       <canvas id="radar" width="240" height="240" aria-label="Crow Rush court map" hidden />

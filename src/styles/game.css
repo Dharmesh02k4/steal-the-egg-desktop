@@ -241,3 +241,36 @@ kbd{font:900 .91em var(--ui);display:inline-block;line-height:1;padding:.36em .5
  #dialog.bigRoom .invite{padding:6px 12px;margin:8px 0}
  #dialog.bigRoom #roomStatus{margin:5px 0}
 }
+
+#dialog.arcade{width:min(560px,95vw)}
+.arcModes{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.arcModes button{border:2px solid #506997;background:#192f52;border-radius:13px;padding:11px 7px;justify-content:flex-start;gap:10px;font:400 clamp(15px,3.7vw,20px) var(--bold)}
+.arcModes button:first-child{grid-column:span 2;justify-content:center}
+.arcModes button[aria-pressed=true]{background:#184f68;border-color:#72f6e6;color:#bcfff1;box-shadow:inset 0 -4px #102d4a}
+.arcModes i{display:block;width:15px;height:19px;border-radius:50% 50% 48% 48% / 65% 65% 39% 39%;background:radial-gradient(circle at 36% 32%,white 6%,var(--egg) 30%,var(--egg) 54%,#080e36 120%);flex:none}
+.arcRow,.arcSelect{display:flex;gap:10px}
+.arcSelect label{display:grid;gap:5px;flex:1;text-align:left;color:#bbdaff;min-width:0;font-size:14px}
+.arcSelect select{width:100%;color:white}
+.arcRow button{flex:1}
+#dialog #terrainInfo{font-size:14px;margin:8px 0 0}
+#dialog.arcade .action{font-size:clamp(16px,4vw,22px);padding:11px 4px}
+#dialog #arcSolo{margin:0 0 14px}
+#hostName{margin-top:12px;width:100%;border-radius:10px;background:#162643;border:2px solid #5474a2;padding:9px}
+#blackout{background:radial-gradient(circle at 50% 55%,transparent 13%,#030821ef 42%,#030821 70%)}
+#arcNotice,#powers{position:absolute;left:50%;transform:translateX(-50%);display:flex;white-space:nowrap;background:#11284bea;border:1px solid #8fceec66;border-radius:13px;color:#86fcea}
+#arcNotice{top:calc(3vh + 72px);padding:5px 11px;font-size:14px}
+#powers{bottom:calc(10vh + 62px);padding:4px;gap:4px;z-index:2}
+#powers button{background:#38588d;color:white;padding:9px;border-radius:10px;font-size:14px}
+#powers button:disabled{opacity:.55}
+@media(max-width:760px),(pointer:coarse){
+ #powers{bottom:auto;top:38%;flex-wrap:wrap;max-width:94vw}
+ #powers button{padding:6px;font-size:12px}
+ #arcNotice{font-size:11px;top:68px}
+ #hud:has(#arcNotice:not([hidden])) #round{font-size:11px}
+}
+@media(max-width:440px){
+ #dialog.arcade{padding:17px 12px}
+ .arcModes button{gap:5px}
+ .arcSelect select{font-size:13px}
+ #powers{width:94vw;justify-content:center}
+}

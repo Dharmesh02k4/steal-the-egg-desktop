@@ -2,6 +2,28 @@
 
 Exact React conversion of **Steal the Egg Multiplayer**, preserving all 3D graphics, embedded fonts, courts (Sunset & Galaxy), character customization, procedural Web Audio, and PeerJS WebRTC multiplayer.
 
+## Arcade
+
+Go to **Play solo → Arcade** or **Play with friends → Host Arcade**. Choose a mode and arena, then start or share the room code. Refresh all tabs before joining a room after an update. Rooms support 2–12 people, with bots filling the other seats. Egg Escape is solo only.
+
+| Mode | How to win |
+| --- | --- |
+| Chaos Rush | Bank 56 points in 90 seconds. Pick the first event or let the game surprise you. Events start after 8 seconds and repeat every 20 seconds for 9 seconds each. |
+| Living Egg | Deliver 52 eggs. Happy and excited eggs speed you up, sleepy ones slow you down, scared eggs attract Crows and angry eggs can escape. Use Signal to calm an egg. A nearby push charge can hatch it. |
+| Secret Traitor | Bank 44 eggs. The traitor wins with the Crows and uses Signal to discard an egg, plant bait and jam a nearby pad for five seconds. Solo players can choose their role. |
+| King of the Egg | Hold the egg for the longest cumulative time. Hold Grab next to the carrier to steal after the shield expires. |
+| Egg Heist | Raid the opposite team's nest and return to A or D. Hold Grab beside a rival carrier to recover a stolen egg. |
+| Protect the Baby | Grab a chick, then escort it to your pad. Crows can intercept chicks. Deliver 40 together. |
+| Egg Escape | Survive as long as possible. A new wave starts every 15 seconds. Deliver eggs for shields. Reach wave three for a streak win. |
+
+**Controls** — Hold E or tap Grab for loose eggs. Press again to pass to a teammate where available. Jump for high catches. A long relay earns three personal points and an extra delivery point. Q or Signal fakes a pass. F pushes and Space jumps. C faces your objective. Crows tag with Space and use 1–5 or the power bar for Dash, Clone, Trap, Vision and Blast. Tags stun and force drops in Arcade.
+
+**Mystery eggs** — Gold scores three points. Ice leaves a slippery trail. Bomb explodes on a fuse. Ghost hides the carrier briefly. Giant needs another runner nearby. Rainbow grants a temporary boost. Baby hatches into a chick.
+
+**Arenas** — Pirate Island has moving bridges, Space Station alternates gravity, Haunted Mansion has disappearing walls and portals, Jungle Temple has moving logs and shortcuts, Candy World has bounce pads and syrup, and Rooftop City has gaps and zip lines. They share the 3D court and camera.
+
+**Shell shop** — Open the level button in Arcade to equip cosmetic costumes, dances and trails. XP, shells, achievements, win streaks and records are saved in this browser's local storage. The daily challenge resets at midnight UTC. Equipped cosmetics appear locally in Arcade.
+
 ## Crow Rush
 
 Pick **Play solo** and choose **Run for eggs** or **Play as Crow**. For a group, choose **Play with friends → Crow Rush**. The host starts with 2–12 people and bots fill the rest. Everyone should refresh before joining a room after a version update.
