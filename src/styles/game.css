@@ -168,3 +168,22 @@ kbd{font:900 .91em var(--ui);display:inline-block;line-height:1;padding:.36em .5
 
 #touch,#touch button,#stick{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 #touch button:active{transform:scale(.93)}
+#touch #push{
+  right:calc(6vw + clamp(74px,17vh,110px));
+  bottom:calc(7vh + clamp(74px,17vh,110px));
+  background:#48f1de;color:var(--ink);font:400 clamp(14px,3.6vh,20px) var(--bold)
+}
+#touch #push.charging{background:#152944cf;color:#a9fff4;border-color:#53eada}
+#pushLabel{color:#70ffea;min-width:3em;font-weight:400}
+@media(min-width:761px) and (max-width:1040px){
+  #legend{font-size:12px;gap:1vw;padding:.55em .75em}
+}
+@media(max-width:540px) and (orientation:portrait){
+  #touch button{width:clamp(48px,15vw,72px)}
+  #touch #act{width:clamp(64px,20vw,90px)}
+  #touch #push,#touch #jump{right:calc(7vw + clamp(64px,20vw,90px))}
+  #touch #push,#touch #ping{bottom:calc(7vh + clamp(64px,20vw,90px))}
+  #touch #push{font-size:15px}
+  #stick{width:clamp(96px,32vw,140px)}
+  #prompt{bottom:calc(8vh + clamp(64px,20vw,90px) + clamp(48px,15vw,72px))}
+}

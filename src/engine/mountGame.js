@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Peer } from 'peerjs';
 import { RoundedBoxGeometry } from './roundedBox.js';
-import { createRoom } from './createRoom.js';
+import { createRoom, ROOM_VERSION } from './createRoom.js';
+import { resetPush, stepPush, PUSH_RADIUS, WINDUP, COOLDOWN } from './push.js';
 
 export function mountStealTheEggGame() {
   let disposed = false;
@@ -464,6 +465,11 @@ function pose(r,p,t,dt,menu=false){
  r.phase=(r.phase+speed*dt/stride)%1;
  let phase=r.phase*TAU,turn=cos(phase-.29)*A;
  root.position.set(p.x,p.y,p.z);root.rotation.y=p.angle;
+ if(win){
+  // Face the viewer so the hands remain visible from the chase camera.
+  const face=atan2(camera.position.x-p.x,camera.position.z-p.z);
+  root.rotation.y+=wrap(face-p.angle)*clamp(age*4);
+ }
  let land=clamp(p.land/8);
  const hip=.808-.044*A-.04*fast*A-.029*cos(phase*2-1.6)*A-.269*B-.091*land-.07*air-.02*Number(menu)+.003*breathe+.042*win*sin(t*9);
  base.position.y=hip;base.position.x=.015*sin(phase)*A+(menu?.012:0);
@@ -491,14 +497,31 @@ function pose(r,p,t,dt,menu=false){
   let upper=.22-sw*(.48+.41*fast)+.018*breathe,elbow=-.39-.57*A-.27*fast*A,roll=s*(.165+.055*A+.018*breathe),yaw=0,wrist=.07;
   if(menu&&i){upper=.39;elbow=-.96;roll=.25;wrist=.08}
   if(!i&&r.holding>.001){let k=r.holding;upper=mix(upper,.09+.056*turn,k);elbow=mix(elbow,-1.81-.09*breathe,k);roll=mix(roll,menu?-.58:-.42,k);yaw=mix(yaw,menu?-.18:.12,k);wrist=.02}
-  if(i&&wave){upper=-2.72;roll=.34+.21*sin(t*19);elbow=-.23}
   if(!carry||i){roll+=s*air*.61;upper+=air*s*.57}
   if(i===0){upper=mix(upper,.37,B);elbow=mix(elbow,-.52,B);roll=mix(roll,-.04,B);yaw=mix(yaw,.18,B)}
   else{upper+=B*.71;roll+=B*.41}
   if(i&&tag){upper=mix(upper,-1.79,tag);elbow=mix(elbow,-.09,tag);roll=mix(roll,.02,tag)}
   if(p.recover>0&&!tag){upper+=.51*clamp(p.recover/27);roll+=s*.24*clamp(p.recover/27)}
-  if(win){upper=-2.9;roll=s*(.58+.2*sin(t*8));elbow=-.32}
-  u.rotation.order='YZX';u.rotation.set(upper,yaw,roll);l.rotation.x=elbow;palm.rotation.x=wrist;
+  let elbowSide=0,wristSide=0,twist=0;
+  if((!carry||i)&&p.pushCD>COOLDOWN-WINDUP-12&&!win){
+   const burst=p.charge?0:clamp((p.pushCD-COOLDOWN+WINDUP+12)/12);
+   upper=.22-.7*burst;yaw=0;roll=s*(.55+burst);elbow=-1.8+1.58*burst;
+  }
+  if(i&&wave&&!tag){
+   // Raise the elbow out to the side and wave the forearm away from the hair.
+   upper=0;yaw=0;roll=1.78;elbow=0;elbowSide=.98+.25*sin(t*17);
+   wrist=0;wristSide=.12*sin(t*17-.4);
+  }
+  if(win){
+   // Bend both forearms inward in front of the chest, palms facing each other.
+   const clap=.5+.5*cos(t*17);
+   upper=-1.47;yaw=s*.08;roll=0;elbow=0;
+   elbowSide=-s*(.25+.84*clap);wristSide=-elbowSide;
+   wrist=-.96;twist=s*PI/2;
+  }
+  u.rotation.set(upper,yaw,roll,'YZX');
+  l.rotation.set(elbow,0,elbowSide,'ZXY');
+  palm.rotation.set(wrist,twist,wristSide,'ZXY');
   feet[i].position.set(p.x+cos(p.angle)*s*.163+sin(p.angle)*(dz+.04),.011,p.z-sin(p.angle)*s*.163+cos(p.angle)*(dz+.04));
   feet[i].rotation.z=p.angle;feet[i].material.opacity=.74*(1-air*.87)*clamp(1-rise*4)
  }
@@ -821,6 +844,7 @@ function ringTex(c,letter,full){
  c2.textAlign='center';c2.textBaseline='middle';c2.font='120px Lilita';c2.fillStyle='#ffffff';c2.fillText(letter,0,4);
  let tex=texture(cv);return new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false})
 }
+const pushRings=[];
 function circle(p,r,color,y,w=.017){
  let a=mesh(p,new T.RingGeometry(r-w,r+w,72),basic(color),0,y,0);a.rotation.x=-PI/2;return a
 }
@@ -842,6 +866,10 @@ function buildCourt(){
  glowRing=circle(court,.92,0xfff3a0,.012);
  homeRing=circle(court,.696,0xfff260,.017,.029);
  alertRing=circle(court,.85,0xff314b,.021,.024);
+ for(let i=0;i<5;i++){
+  const ring=circle(court,PUSH_RADIUS,0x39fff0,.034,.031);
+  ring.visible=false;pushRings.push(ring);
+ }
  // 4 Crow Cross Lines: start RED, fill GREEN as Crow runs start-to-end
  const armSpecs=[[0,1,0],[0,-1,PI],[1,0,PI/2],[-1,0,-PI/2]];
  for(let i=0;i<4;i++){
@@ -897,9 +925,16 @@ function visuals(dt){
  gameCamera(dt);let c=defender;
  for(let p of players){
   let r=p.rig;pose(r,p,time,dt);
+  const ring=pushRings[p.index];
+  ring.visible=state==='play'&&p.pushCD>COOLDOWN-WINDUP-9;
+  if(ring.visible){
+   ring.position.set(p.x,.034,p.z);
+   ring.material.color.setHex(p.charge?0x39fff0:0xfffbea);
+   ring.scale.setScalar(p.charge?1:(p.pushCD-COOLDOWN+WINDUP+9)/9);
+  }
   let a=badges[p.index],pos=project(p.x,p.y+2.075,p.z);
   if(p===human){a.hidden=true;continue}
-  let status=p.ping>61?'Here!':p.crow?(p.center>=48?'Blocked':p.recover?'Recovering':'Crow'):p.home.name+(p.secured?' ✓':p.egg>=0?' •':'');
+  let status=p.charge?'Push!':p.ping>61?'Here!':p.crow?(p.center>=48?'Blocked':p.recover?'Recovering':'Crow'):p.home.name+(p.secured?' ✓':p.egg>=0?' •':'');
   if(net&&!net.table.people[p.index].bot)status+=' · '+p.name.slice(0,10);
   if(a.textContent!==status)a.textContent=status;
   a.style.background=p.crow?'#dc293f':colors[p.home.i];label(a,pos);
@@ -976,7 +1011,7 @@ const homes=[[-3,-3],[3,-3],[-3,3],[3,3]].map(([x,z],i)=>({x,z,i,name:'ABCD'[i]}
 let defender,runners,human,tick=0,secured=0,eggs=[-1,-1,-1,-1],crowLines=[0,0,0,0],crowLineEnd=[0,0,0,0],crowLineProg=[0,0,0,0],matchRound=0,order=[],limit=4500,result=null,startAt=0,age=0;
 const fixed=1/60;
 function initPlayers(){
- if(!players.length)players=[hero,...kits.map(c=>character(c))].map((rig,i)=>({rig,index:i,name:names[i],score:0}));
+ if(!players.length)players=[hero,...kits.map(c=>character(c))].map((rig,i)=>({rig,person:i===0,index:i,name:names[i],score:0}));
  human=players[0]
 }
 function newMatch(which){
@@ -993,6 +1028,7 @@ function resetRound(){
  for(let p of players){
   let id=runners.indexOf(p),home=homes[id],x=home?.x??0,z=home?.z??-1.7;
   Object.assign(p,{x,z,home,crow:id<0,angle:atan2(-x,-z),y:0,vy:0,vx:0,vz:0,land:0,jumpCD:0,axis:'z',grab:0,hold:0,secured:false,egg:-1,wind:0,reach:0,center:0,recover:0,ping:0,won:false,walked:0,edge:0,stealAt:245+id*164+floor(range(0,65)),feint:range(0,6),target:null,commit:0,aiTurn:0,aiTag:0,route:0});
+  resetPush(p);
   if(p.rig)Object.assign(p.rig,{phase:0,strong:0,bend:0,lean:0})
  }
  tick=0;secured=0;eggs.fill(-1);crowLines=[0,0,0,0];crowLineEnd=[0,0,0,0];crowLineProg=[0,0,0,0];result=null
@@ -1121,6 +1157,7 @@ function simulate(){
  tick++;
  let inputs=players.map(p=>p===human?controls(p):p.crow?guardAI(p):runAI(p));
  players.forEach((p,i)=>advance(p,inputs[i]));
+ stepPush(runners,inputs,tick,eventFX);
  let c=defender;
  c.center=hypot(c.x,c.z)<.9?min(48,c.center+1):0;
  if(c.center>=48)c.wind=0;
@@ -1198,6 +1235,16 @@ function music(){
 }
 function message(str,secs=1.2){$('message').textContent=str;noticeUntil=time+secs}
 function eventFX(kind,p){
+ if(kind==='charge'){
+  tone(320,780,.27,.075,'triangle');
+  if(!human.crow&&p!==human&&dist(p,human)<PUSH_RADIUS+.55)message('Jump to dodge!',.4)
+ }
+ if(kind==='push'){particles(p,0x42ffe6,18,1.6);tone(255,65,.18,.2,'triangle')}
+ if(kind==='boost'||kind==='bump'){
+  particles(p,kind==='boost'?0xffdb54:0xa8ffff,12,1.2);
+  if(kind==='boost'){melody([659,988,1318],.065);message(p===human?'Home boost!':p.name+' got a boost!',.85)}
+  else if(p===human)message('Pushed!',.65)
+ }
  if(kind==='grab'){particles(p,0xffc532,19);melody([587,880,1175],.062,p===human?.22:.064);if(p===human)message('Got it! Back to '+p.home.name)}
  if(kind==='home'){particles(p,0x7bffb1,24);melody([784,988,1175,1568],.075);message((p===human?'You':p.name)+' secured an egg')}
  if(kind==='tag'){particles(p,0xff463b,22);tone(620,89,.23,.19,'triangle');tone(388,57,.32,.36,'sine',.07)}
@@ -1220,6 +1267,12 @@ function drawHud(){
  let text=icon('egg')+' '+eggs.filter(i=>i===-1).length+' left&nbsp; '+runners.map(r=>'<b class="'+(r.secured?'safe':r.egg>=0?'carry':'')+'">'+r.home.name+(r.secured?'✓':r.egg>=0?'•':'')+'</b>').join('');
  if($('eggs').dataset.old!==text){$('eggs').innerHTML=text;$('eggs').dataset.old=text}
  let countdown=state==='count',runner=!p.crow;
+ if(runner){
+  const cooldown=Math.max(p.pushCD,p.shield);
+  const label=p.charge?'GO!':cooldown?(cooldown/60).toFixed(1)+'s':'Push';
+  setText('push',label.toUpperCase());setText('pushLabel',label);
+  $('push').classList.toggle('charging',!!cooldown);
+ }
  $('guide').hidden=!countdown;$('cue').hidden=!countdown&&!(state==='play'&&tick<30);setText('cue',countdown?Math.ceil(startAt):'GO!');
  $('message').hidden=state!=='play'||time>=noticeUntil;
  $('danger').style.opacity=p.crow||c.recover||c.center>=48?0:clamp(1.55-distC)*.89;
@@ -1254,8 +1307,12 @@ function drawHud(){
 
 let previous='',closing=null,keys=new Set(),joy={x:0,z:0},finger={},pressed={},savedStyle=null,rebinding=null,tapGrabUntil=0;
 const touchMode=()=>matchMedia('(pointer:coarse),(max-width:760px)').matches;
-const defaultKeys={up:'KeyW',left:'KeyA',down:'KeyS',right:'KeyD',sprint:'ShiftLeft',jump:'Space',grab:'KeyE',signal:'KeyQ',view:'KeyC'};
+const defaultKeys={up:'KeyW',left:'KeyA',down:'KeyS',right:'KeyD',sprint:'ShiftLeft',jump:'Space',grab:'KeyE',signal:'KeyQ',push:'KeyF',view:'KeyC'};
 let binds=read('keys',defaultKeys);
+ // Preserve older layouts that already assigned F to another action.
+ if(Object.keys(binds).some(k=>k!=='push'&&binds[k]===binds.push)){
+  binds.push=[...'FRGTYUBVHNJKLM'].map(k=>'Key'+k).find(k=>!Object.values(binds).includes(k));
+ }
 function keyName(k){return k.replace('Key','').replace('Digit','').replace('ShiftLeft','Shift').replace('ShiftRight','R Shift').replace('Arrow','')}
 function bind(id,fn){$(id).onclick=fn}
 function show(id,on){$(id).hidden=!on}
@@ -1268,7 +1325,7 @@ function controls(p){
  let len=max(1,hypot(x,z)),v=(p.crow?4.8:p.egg>=0?3.6:sprint?4.2:2.74)/len;
  if(pressed.jump||p.egg>=0||p.secured)tapGrabUntil=0;
  let autoGrab=!p.crow&&p.egg<0&&!p.secured&&performance.now()<tapGrabUntil;
- let out={dx:(cos(yaw)*x+sin(yaw)*z)*v,dz:(-sin(yaw)*x+cos(yaw)*z)*v,wants:down('grab')||autoGrab,jump:pressed.jump,tag:pressed.jump||pressed.grab,ping:pressed.signal||false};
+ let out={dx:(cos(yaw)*x+sin(yaw)*z)*v,dz:(-sin(yaw)*x+cos(yaw)*z)*v,wants:down('grab')||autoGrab,jump:pressed.jump,tag:pressed.jump||pressed.grab,push:!!pressed.push,ping:pressed.signal||false};
  pressed={};return out
 }
 function orient(){
@@ -1328,6 +1385,7 @@ function how(cb=()=>{}){
  dialog('How to play',h('egg','<strong>Runner</strong> · Hold '+(touchMode()?'Grab':'<kbd>'+keyName(binds.grab)+'</kbd>')+' at the nest for 0.3 seconds. Stand on your letter for 0.4 seconds. All four runners must bring an egg home.')+
  h('hand','<strong>Crow</strong> · Stay on the cross. '+(touchMode()?'Tap Tag':'Press <kbd>'+keyName(binds.jump)+'</kbd>')+' within the red ring. A tag or timeout wins the round. Staying in the nest blocks your tag after 0.8 seconds.')+
  h('jump',touchMode()?'Push the stick to its edge to sprint. Tap jump to dodge, or signal to distract the Crow.':'Move with <b>WASD</b> or arrows. Hold <b>'+keyName(binds.sprint)+'</b> to sprint. <b>'+keyName(binds.jump)+'</b> jumps over tags and <b>'+keyName(binds.signal)+'</b> signals a distraction.')+
+ h('hand','<strong>Push</strong> · '+(touchMode()?'Tap Push':'Press <kbd>'+keyName(binds.push)+'</kbd>')+' to shove nearby runners. Jump out of a cyan ring to dodge. Push a carrier toward home for a boost! Recharges in 4 seconds.')+
  h('eye','Drag to look around. '+(touchMode()?'Tap the eye to face your goal.':'Scroll to zoom. Press <b>'+keyName(binds.view)+'</b> to face your goal. Hold <b>Tab</b> for scores.'))+
  '<small>Five rounds give each player one turn as Crow. A win gives the Crow 4 points or each runner 1 point.</small>'+btn('understood','Got it'),cb);
  bind('understood',closeDialog)
@@ -1340,13 +1398,13 @@ function preferences(cb=()=>{}){
  bind('remap',()=>remap(cb));bind('donePrefs',closeDialog)
 }
 function remap(cb){
- dialog('Controls',Object.entries({up:'Forward',left:'Left',down:'Back',right:'Right',sprint:'Sprint',jump:'Jump / tag',grab:'Grab',signal:'Signal',view:'Face goal'}).map(([k,t])=>'<div class="row">'+t+'<button id="key'+k+'"><kbd>'+keyName(binds[k])+'</kbd></button></div>').join('')+ghost('resetKeys','Reset keys')+btn('saveKeys','Done'),()=>{preferences(cb);if(!menuScene)legend()});
+ dialog('Controls',Object.entries({up:'Forward',left:'Left',down:'Back',right:'Right',sprint:'Sprint',jump:'Jump / tag',grab:'Grab',signal:'Signal',push:'Push',view:'Face goal'}).map(([k,t])=>'<div class="row">'+t+'<button id="key'+k+'"><kbd>'+keyName(binds[k])+'</kbd></button></div>').join('')+ghost('resetKeys','Reset keys')+btn('saveKeys','Done'),()=>{preferences(cb);if(!menuScene)legend()});
  for(let k of Object.keys(binds))bind('key'+k,()=>{remap(cb);rebinding=k;setText('key'+k,'Press a key')});
  bind('resetKeys',()=>{binds={...defaultKeys};save('keys',binds);remap(cb)});bind('saveKeys',closeDialog)
 }
 function legend(){
  let e=(k,v)=>'<span><kbd>'+k+'</kbd>'+v+'</span>',p=human;
- $('legend').innerHTML=e(['up','left','down','right'].map(k=>keyName(binds[k])).join(''),'Move')+(p.crow?'':e(keyName(binds.sprint),'Sprint'))+e(keyName(binds.jump),p.crow?'Tag':'Jump')+(p.crow?'':e(keyName(binds.grab),'Hold to grab')+e(keyName(binds.signal),'Signal'))+e('Drag','Look')+e(keyName(binds.view),'Face goal')
+ $('legend').innerHTML=e(['up','left','down','right'].map(k=>keyName(binds[k])).join(''),'Move')+(p.crow?'':e(keyName(binds.sprint),'Sprint'))+e(keyName(binds.jump),p.crow?'Tag':'Jump')+(p.crow?'':e(keyName(binds.grab),'Hold to grab')+e(keyName(binds.signal),'Signal')+e(keyName(binds.push),'<b id="pushLabel">Push</b>'))+e('Drag','Look')+e(keyName(binds.view),'Face goal')
 }
 function nextRound(){
  clearKeys();resetRound();dismiss();noticeUntil=0;previous='';
@@ -1359,7 +1417,7 @@ function nextRound(){
  $('role').innerHTML=icon(guard?'hand':'egg')+(guard?'Crow':'Runner '+human.home.name);
  setText('round',mode==='match'?'Round '+(matchRound+1)+'/5':'Time');
  setText('guide',guard?'Run all 4 red lines start-to-end to turn them green & tag runners!':'Snatch an egg fast and return to '+human.home.name);
- setText('act',guard?'TAG':'GRAB');$('act').setAttribute('aria-label',guard?'Tag':'Grab');show('ping',!guard);show('jump',!guard);
+ setText('act',guard?'TAG':'GRAB');$('act').setAttribute('aria-label',guard?'Tag':'Grab');show('ping',!guard);show('jump',!guard);show('push',!guard);
  state='count';startAt=3;acc=0;last=performance.now();tone(520,520,.15)
 }
 function board(){
@@ -1435,7 +1493,7 @@ function joystick(e){
  if(hypot(joy.x,joy.z)>.45)tapGrabUntil=0;
  $('stick').firstElementChild.style.transform='translate('+joy.x*a.width*.31+'px,'+joy.z*a.height*.31+'px)'
 }
-for(let id of ['stick','act','jump','ping']){
+for(let id of ['stick','act','jump','ping','push']){
  $(id).oncontextmenu=e=>e.preventDefault();
  $(id).onpointerdown=e=>{
   e.preventDefault();
@@ -1470,17 +1528,6 @@ const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',validCode=s=>/^[A-HJ-NP-Z2-9]{
 const randomID=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>alphabet[v%32]).join('');
 function directAuthority(code,onMessage,onDrop){
  // Run the clock independently of expensive rendering frames.
- const run=function(createRoomFn){
-  let engine;
-  self.onmessage=e=>{
-   const {command,id,m}=e.data;
-   if(command==='init'){
-    engine=createRoomFn(id,(to,data)=>self.postMessage({to,data}),to=>self.postMessage({to,drop:true}));
-    setInterval(()=>engine.update(),1000/60)
-   }else if(command==='gone')engine.disconnect(id);
-   else engine.input(id,m)
-  }
- };
  let w,timer,local,started=false,disposed=false,pending=[];
  function fallback(){
   if(disposed||started||local)return;
@@ -1491,8 +1538,8 @@ function directAuthority(code,onMessage,onDrop){
   pending=[]
  }
  try{
-  const url=URL.createObjectURL(new Blob(['(',run.toString(),')(',createRoom.toString(),')'],{type:'text/javascript'}));
-  w=new Worker(url);URL.revokeObjectURL(url);
+  // Use a module worker so the host imports the same physics as solo play.
+  w=new Worker(new URL('./roomWorker.js',import.meta.url),{type:'module'});
   w.onmessage=({data:d})=>{
    if(!started){started=true;pending=[]}
    if(d.drop)onDrop(d.to);else onMessage(d.to,d.data)
@@ -1508,7 +1555,7 @@ function connectRoom(start,onmessage,status,fail){
  let stopped=false,welcomed=false,ready=false,wire=null,peer=null,authority=null,radio=null,channel=null,mode='',announced=false;
  const code=start.code,host=start.create&&!SERVER_MODE,remoteID='eggrun2-'+code,tabID=randomID(18),clients=new Map(),locals=new Set();
  let lastSeen=Date.now(),trying=0,retry,checking,find,announce,heartbeat,timed,stage=0;
- const hello=()=>({...start,k:'hello',v:2});
+ const hello=()=>({...start,k:'hello',v:ROOM_VERSION});
  function finish(why){
   if(stopped)return;
   stop(false);fail(why)
@@ -1518,7 +1565,7 @@ function connectRoom(start,onmessage,status,fail){
   if(m.k==='closed'||m.k==='reject'){finish(String(m.why||'Room closed.'));return}
   lastSeen=Date.now();
   if(m.k==='welcome'){
-   if(m.code!==code||m.v!==2||!Number.isInteger(m.seat)||m.seat<0||m.seat>4)return finish('Room version mismatch.');
+   if(m.code!==code||m.v!==ROOM_VERSION||!Number.isInteger(m.seat)||m.seat<0||m.seat>4)return finish('Room version mismatch.');
    ready=welcomed=true;trying=0;start.token=m.token;start.create=false;
    clearTimeout(timed);clearTimeout(retry);
    if(!host)status('link',mode)
@@ -1777,7 +1824,7 @@ function incoming(m){
   }
   return
  }
- if(m.k==='state'&&n.table&&m.n>n.serial&&m.frames?.length===5&&m.frames.every(a=>Array.isArray(a)&&a.length===22&&a.every(Number.isFinite))){
+ if(m.k==='state'&&n.table&&m.n>n.serial&&m.frames?.length===5&&m.frames.every(a=>Array.isArray(a)&&a.length===25&&a.every(Number.isFinite))){
   if(!Array.isArray(m.order)||m.order.length!==5||new Set(m.order).size!==5||!m.order.every(i=>Number.isInteger(i)&&i>=0&&i<5))return;
   if(!Number.isInteger(m.matchRound)||m.matchRound<0||m.matchRound>=n.rounds||!Array.isArray(m.eggs)||m.eggs.length!==4||!Number.isInteger(m.secured)||!Number.isInteger(m.tick))return;
   if(!Array.isArray(m.events)||m.events.length>64||!m.events.every(e=>Array.isArray(e)&&Number.isInteger(e[1])))return;
@@ -1852,9 +1899,9 @@ function netBegin(s){
 function sendControl(force=false){
  let n=net;if(!n?.team||n.lost||n.frozen||n.phase!=='play')return;
  let now=performance.now(),u=force||n.overlay||document.hidden?{dx:0,dz:0}:controls(human);
- let msg={k:'move',epoch:n.epoch,seq:++n.seq,dx:Math.round(u.dx*1000)/1000,dz:Math.round(u.dz*1000)/1000,wants:!!u.wants,jump:!!u.jump,tag:!!u.tag,ping:!!u.ping};
+ let msg={k:'move',epoch:n.epoch,seq:++n.seq,dx:Math.round(u.dx*1000)/1000,dz:Math.round(u.dz*1000)/1000,wants:!!u.wants,jump:!!u.jump,tag:!!u.tag,push:!!u.push,ping:!!u.ping};
  let old=n.lastInput;
- if(!force&&old&&old.dx===msg.dx&&old.dz===msg.dz&&old.wants===msg.wants&&!msg.jump&&!msg.tag&&!msg.ping&&now-n.sent<110)return;
+ if(!force&&old&&old.dx===msg.dx&&old.dz===msg.dz&&old.wants===msg.wants&&!msg.jump&&!msg.tag&&!msg.push&&!msg.ping&&now-n.sent<110)return;
  n.lastInput=msg;n.sent=now;n.link.send(msg);
  n.inputs.push({at:now,...msg});if(n.inputs.length>15)n.inputs.shift()
 }
@@ -1873,6 +1920,7 @@ function syncState(s){
  for(let p of players){
   let f=n.frames[p.index];
   Object.assign(p,{vx:f[3]/1000,vz:f[4]/1000,vy:f[5]/1000,egg:f[7],secured:!!f[8],grab:f[9],hold:f[10],center:f[11],recover:f[12],wind:f[13],reach:f[14],land:f[15],ping:f[16],jumpCD:f[17],score:f[18],axis:f[19]?'x':'z',won:!!f[20]});
+  p.pushCD=f[22]??0;p.charge=f[23]??0;p.shield=f[24]??0;
   if(s.phase!=='play'||n.frozen||n.samples.length===1){p.x=f[0]/1000;p.z=f[1]/1000;p.y=f[2]/1000;p.angle=f[6]/1000}
   if(p===human)n.inputs=n.inputs.filter(v=>v.seq>f[21])
  }

@@ -44,6 +44,7 @@ export default function GameHud() {
           <Icon name="jump" />
         </button>
         <button id="act" aria-label="Grab" />
+        <button id="push" aria-label="Push nearby runners">PUSH</button>
         <button id="ping" aria-label="Signal">
           <Icon name="signal" />
         </button>

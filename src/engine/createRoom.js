@@ -1,3 +1,7 @@
+import { resetPush, stepPush } from './push.js';
+
+export const ROOM_VERSION = 3;
+
 // One authority per code, in the host's browser or a room server.
 // A connection has control of just one seat. Only this simulation may award eggs or points.
 export function createRoom(code,send,drop,now=()=>Date.now()){
@@ -6,7 +10,7 @@ export function createRoom(code,send,drop,now=()=>Date.now()){
  const kits=[{top:0,cut:0,skin:0,glasses:1,hair:0,beard:0,gender:0},{top:2,cut:0,skin:1,glasses:2,hair:0,beard:1,gender:0},{top:1,cut:3,skin:2,glasses:0,hair:1,beard:0,gender:1},{top:4,cut:1,skin:3,glasses:0,hair:1,beard:0,gender:0},{top:5,cut:2,skin:4,glasses:0,hair:2,beard:0,gender:1}];
  const options={level:1},players=Array.from({length:5},(_,index)=>({index,score:0,person:false}));
  let phase='empty',roster=Array(5).fill(null),handles=new Map(),events=[],rounds=5,night=0,first=-1,serial=0,epoch=0,nextTick=now(),phaseEnd=0,paused=0,lastState=0;
- const idle=()=>({dx:0,dz:0,wants:false,tag:false,jump:false,ping:false});
+ const idle=()=>({dx:0,dz:0,wants:false,tag:false,jump:false,ping:false,push:false});
  function cleanName(v){return String(v||'').normalize('NFKC').replace(/[^\p{L}\p{M}\p{N} ._-]/gu,'').trim().slice(0,16)}
  function cleanLook(obj){let out={};for(let [k,hi] of Object.entries({top:5,cut:3,skin:4,hair:4,glasses:2,gender:1,beard:1})){let v=obj?.[k];out[k]=Number.isInteger(v)?clamp(v,0,hi):0}return out}
  function eventFX(type,p){if(type!=='step'||events.length<7)events.push([type,p.index])}
@@ -16,7 +20,7 @@ export function createRoom(code,send,drop,now=()=>Date.now()){
   if(now()-s.inputTime>430)return idle();
   let cap=p.crow?4.8:p.egg>=0?3.6:4.2,d=max(1,hypot(u.dx,u.dz)/cap);
   let ret={...u,dx:u.dx/d,dz:u.dz/d};
-  u.jump=u.tag=u.ping=false;s.ack=s.seq;return ret
+  u.jump=u.tag=u.ping=u.push=false;s.ack=s.seq;return ret
  }
  const homes=[[-3,-3],[3,-3],[-3,3],[3,3]].map(([x,z],i)=>({x,z,i,name:'ABCD'[i]})),origin={x:0,z:0},names=['You','Kabir','Mira','Dev','Anya'];
 let defender,runners,human,tick=0,secured=0,eggs=[-1,-1,-1,-1],crowLines=[0,0,0,0],crowLineEnd=[0,0,0,0],crowLineProg=[0,0,0,0],matchRound=0,order=[],limit=4500,result=null,startAt=0,age=0;
@@ -26,6 +30,7 @@ function resetRound(){
  for(let p of players){
   let id=runners.indexOf(p),home=homes[id],x=home?.x??0,z=home?.z??-1.7;
   Object.assign(p,{x,z,home,crow:id<0,angle:atan2(-x,-z),y:0,vy:0,vx:0,vz:0,land:0,jumpCD:0,axis:'z',grab:0,hold:0,secured:false,egg:-1,wind:0,reach:0,center:0,recover:0,ping:0,won:false,walked:0,edge:0,stealAt:245+id*164+floor(range(0,65)),feint:range(0,6),target:null,commit:0,aiTurn:0,aiTag:0,route:0});
+  resetPush(p);
   if(p.rig)Object.assign(p.rig,{phase:0,strong:0,bend:0,lean:0})
  }
  tick=0;secured=0;eggs.fill(-1);crowLines=[0,0,0,0];crowLineEnd=[0,0,0,0];crowLineProg=[0,0,0,0];result=null
@@ -154,6 +159,7 @@ function simulate(){
  tick++;
  human=runners.find(p=>p.person&&p.ping>35)||players.find(p=>p.person)||players[0];let inputs=players.map(p=>p.person?controls(p):p.crow?guardAI(p):runAI(p));
  players.forEach((p,i)=>advance(p,inputs[i]));
+  stepPush(runners,inputs,tick,eventFX);
  let c=defender;
  c.center=hypot(c.x,c.z)<.9?min(48,c.center+1):0;
  if(c.center>=48)c.wind=0;
@@ -209,7 +215,7 @@ function simulate(){
  if(tick===limit)endRound(true,'Time’s up')
 }
 
- function greet(id){let seat=handles.get(id);send(id,{k:'welcome',v:2,code,seat,token:roster[seat].token})}
+ function greet(id){let seat=handles.get(id);send(id,{k:'welcome',v:ROOM_VERSION,code,seat,token:roster[seat].token})}
  function table(reason=''){
   let data={k:'lobby',code,rounds,night,first,phase,reason,people:roster.map((s,i)=>s?{i,name:s.name,look:s.look,ready:s.ready,alive:!!s.id,bot:false}:{i,name:names[i],look:kits[i],bot:true,ready:true,alive:true})};
   all(data)
@@ -234,7 +240,7 @@ function simulate(){
  }
  function enter(id,m){
   let name=typeof m.name==='string'?cleanName(m.name):'',slot=roster.findIndex(s=>s&&s.token===m.token);
-  if(m.v!==2||m.code!==code)return reject(id,'Check your code and game version.');
+  if(m.v!==ROOM_VERSION||m.code!==code)return reject(id,'Check your code and game version.');
   if(slot>=0){
    let seat=roster[slot];
    // Only the connected client holds this random, per-seat resume token.
@@ -284,7 +290,7 @@ function simulate(){
   if(!Number.isFinite(m.dx)||!Number.isFinite(m.dz))return;
   let u=s.move;s.seq=m.seq;s.inputTime=stamp;
   u.dx=clamp(m.dx,-5,5);u.dz=clamp(m.dz,-5,5);u.wants=!!m.wants;
-  u.jump||=!!m.jump;u.tag||=!!m.tag;u.ping||=!!m.ping
+  u.jump||=!!m.jump;u.tag||=!!m.tag;u.ping||=!!m.ping;u.push||=!!m.push
  }
  function close(why){
   phase='closed';all({k:'closed',why});for(let id of Array.from(handles.keys())){handles.delete(id);drop(id)}
@@ -311,7 +317,7 @@ function simulate(){
   let st={k:'state',n:++serial,epoch,phase,tick,matchRound,order,secured,eggs:eggs.slice(),lines:crowLines.slice(),lineEnd:crowLineEnd.slice(),lineProg:crowLineProg.map(v=>round(v*100)),until:max(0,phaseEnd-(paused||lastState)),events,
    lost:paused&&wait?[wait.name,max(0,wait.deadline-lastState)]:null,
    result:result?[result.crowWins,result.reason,result.victim?.index??-1]:null,
-   frames:players.map(p=>[round(p.x*1000),round(p.z*1000),round(p.y*1000),round(p.vx*1000),round(p.vz*1000),round(p.vy*1000),round(wrap(p.angle)*1000),p.egg,+p.secured,p.grab,p.hold,p.center,p.recover,p.wind,p.reach,p.land,p.ping,p.jumpCD,p.score,p.axis==='x'?1:0,+p.won,roster[p.index]?.ack||0])};
+   frames:players.map(p=>[round(p.x*1000),round(p.z*1000),round(p.y*1000),round(p.vx*1000),round(p.vz*1000),round(p.vy*1000),round(wrap(p.angle)*1000),p.egg,+p.secured,p.grab,p.hold,p.center,p.recover,p.wind,p.reach,p.land,p.ping,p.jumpCD,p.score,p.axis==='x'?1:0,+p.won,roster[p.index]?.ack||0,p.pushCD,p.charge,p.shield])};
   events=[];all(st)
  }
  function update(){
