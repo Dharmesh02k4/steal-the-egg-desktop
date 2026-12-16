@@ -171,10 +171,10 @@ const $=s=>document.getElementById(s),clamp=(a,l=0,h=1)=>max(l,min(h,a)),mix=(a,
 let seed=216712,rand=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296),range=(a,b)=>mix(a,b,rand()),pick=a=>a[floor(rand()*a.length)];
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(50,1,.033,115);
 const renderer=($('game').getContext('webgl2',{antialias:true,alpha:true,powerPreference:'high-performance'})||$('game').getContext('webgl',{antialias:true,alpha:true}))?new T.WebGLRenderer({canvas:$('game'),antialias:true,alpha:true,powerPreference:'high-performance'}):cpuRenderer($('game'));
-renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;if(!renderer.software){renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;if(T.SRGBColorSpace)renderer.outputColorSpace=T.SRGBColorSpace}
 const light=new T.DirectionalLight(0xffebcd,2.05),ambient=new T.HemisphereLight(0xfffafb,0xffc7af,1.64),edge=new T.DirectionalLight(0xffd593,2.05);
 light.position.set(-4.5,7,4);edge.position.set(3,4,-6);scene.add(light,light.target,ambient,edge);
-light.castShadow=true;Object.assign(light.shadow.camera,{left:-6,right:6,top:6,bottom:-6,near:.1,far:29});light.shadow.mapSize.set(1536,1536);light.shadow.normalBias=.012;light.shadow.bias=-.00032;
+light.castShadow=true;Object.assign(light.shadow.camera,{left:-6.8,right:6.8,top:6.8,bottom:-6.8,near:.1,far:32});light.shadow.mapSize.set(2048,2048);light.shadow.bias=-.0004;light.shadow.normalBias=.02;light.shadow.normalBias=.012;light.shadow.bias=-.00032;
 const matcache=new Map(),geoCache={};
 function phong(color,properties={}){return new T.MeshPhongMaterial({color,shininess:19,specular:0x171518,...properties})}
 function material(c){
@@ -445,6 +445,7 @@ function character(cfg,high=false){
  return {root,base,body,head,eyes,arms,legs,token,scarf,shadow,feet,phase:0,strong:0,blink:0,lean:0,bend:0}
 }
 function showCharacter(r,on){
+ if(on&&!r.shadowed){r.shadowed=true;r.root.traverse(o=>{if(o.isMesh)o.castShadow=true})}
  r.root.visible=on;r.shadow.visible=on;for(let a of r.feet)a.visible=on
 }
 function disposeRig(r){
@@ -457,7 +458,7 @@ function disposeRig(r){
 function pose(r,p,t,dt,menu=false){
  const {root,base,body,head,arms,legs,token,eyes,shadow,feet}=r;
  let speed=hypot(p.vx,p.vz),move=clamp(speed/1.75),fast=clamp((speed-1.7)/2.4),air=clamp(p.y*5),carry=menu||p.egg>=0;
- let grab=clamp(max(p.grab/15,p.hold/18)),wave=p.ping>60?1:0,tag=clamp((p.wind>0?(7-p.wind)/6:p.reach/10)),win=p.won?1:0;
+ let grab=clamp(max(p.grab/5,p.hold/8)),wave=p.ping>60?1:0,tag=clamp((p.wind>0?(7-p.wind)/6:p.reach/10)),win=p.won?1:0;
  r.strong=damp(r.strong,move,18,dt);r.bend=damp(r.bend,grab,30,dt);r.lean=damp(r.lean,fast*move,9,dt);
  r.holding=menu?1:damp(r.holding||0,carry?1:0,19,dt);let A=r.strong,B=r.bend,breathe=sin(t*2.4+p.index),stride=mix(1.37,2.15,fast);
  r.phase=(r.phase+speed*dt/stride)%1;
@@ -466,7 +467,7 @@ function pose(r,p,t,dt,menu=false){
  let land=clamp(p.land/8);
  const hip=.808-.044*A-.04*fast*A-.029*cos(phase*2-1.6)*A-.269*B-.091*land-.07*air-.02*Number(menu)+.003*breathe+.042*win*sin(t*9);
  base.position.y=hip;base.position.x=.015*sin(phase)*A+(menu?.012:0);
- body.rotation.order='YXZ';body.rotation.set(.016+r.lean*.235+B*1.03+.11*air+.29*tag+.005*breathe,-.21*turn-.13*B+.34*tag+(menu?-.10:0),-.036*breathe*(1-A)*.28+.026*turn+(menu?.04:0));
+ let turnBank=clamp(wrap(atan2(p.vx,p.vz)-p.angle)*speed*.09,-.16,.16)*(speed>.4?1:0);r.bank=damp(r.bank||0,turnBank,12,dt);body.rotation.order='YXZ';body.rotation.set(.016+r.lean*.24+B*.95+.11*air+.29*tag+.005*breathe,-.21*turn-.13*B+.34*tag+(menu?-.10:0),-.036*breathe*(1-A)*.28+.026*turn+(menu?.04:0)-r.bank);
  head.rotation.set(-r.lean*.148-.24*B+.021*breathe+(menu?.018:0),.147*turn+(menu?.19+.04*sin(t*1.1):0),.024*turn+(menu?-.07+.014*breathe:0));
  const blink=(t+p.index*.82)%3.81;for(let e of eyes)e.scale.y=1-.95*max(0,1-abs(blink-1.92)/.105);
  token.visible=carry;token.scale.setScalar(menu?1.25:.98);
@@ -770,7 +771,7 @@ const avatar={x:1.36,z:2.4,angle:-.36,y:0,vx:0,vz:0,index:0,land:0,ping:0,egg:0,
 function changeHero(){if(hero)disposeRig(hero);hero=character(cfg,true);if(players[0])players[0].rig=hero}
 function lighting(night,menu){
  let d=night;galaxy.visible=!!night;props.visible=trees.visible=dayCourt.visible=!night;sky.material.uniforms.night.value=d;moon.visible=stars.visible=!!d;clouds.visible=!d;
- scene.fog=new T.FogExp2(d?0x553d93:0xffdbb2,d?.042:.035);
+ scene.fog=new T.FogExp2(d?0x3a2b73:0xffe4c4,d?.019:.014);
  ambient.color.set(d?0xb2beff:0xfffaff);ambient.groundColor.set(d?0x9675de:0xffc3a2);
  ambient.intensity=d?1.31:1.6;edge.color.set(d?0x56ceff:0xffcf87);edge.intensity=d?3.11:2.1;
  light.color.set(d?0xffc4cb:0xffebd7);light.intensity=d?1.41:2.06;
@@ -780,7 +781,7 @@ function lighting(night,menu){
 }
 function aspect(){return innerWidth/innerHeight}
 function resize(){
- const dpr=min(devicePixelRatio,options.detail?1.6:1,Math.sqrt((options.detail?2650000:1100000)/(innerWidth*innerHeight)));
+ const dpr=min(devicePixelRatio,options.detail?2:1.15,Math.sqrt((options.detail?3400000:1300000)/(innerWidth*innerHeight)));
  renderer.setPixelRatio(renderer.software?min(dpr,(menuScene?1490:(options.detail?950:650))/innerWidth):dpr);renderer.setSize(innerWidth,innerHeight,false);camera.aspect=aspect();camera.updateProjectionMatrix();menuDirty=true;
  if(!menuScene&&['paused','result','scores'].includes(state)){gameCamera(.02);renderer.render(scene,camera)}
 }
@@ -809,7 +810,7 @@ function drawMenu(dt){
 }
 
 
-let yaw=0,pitch=.49,zoom=4,followX=0,followZ=0,spinCam=0,lookSide=1,camReady=false,badges=[],pads=[],nestEggs=[],banked=[],glowRing,alertRing,homeRing,padTarget,fx=[],noticeUntil=0,st=0;
+let yaw=0,pitch=.49,zoom=4,followX=0,followZ=0,spinCam=0,lookSide=1,camReady=false,badges=[],pads=[],nestEggs=[],banked=[],crowLineStrips=[],crowLineFills=[],crowBeacons=[],motes=null,glowRing,alertRing,homeRing,padTarget,fx=[],noticeUntil=0,st=0;
 const colors=['#1f91ff','#ff7050','#9553ef','#03c6a2'];
 function ringTex(c,letter,full){
  let cv=canvas(256),c2=cv.getContext('2d');
@@ -838,9 +839,32 @@ function buildCourt(){
   let b=ball(court,i%2?0xffc45c:0xb56226,.515*sin(a),.086+.011*sin(a*8),.515*cos(a),.042,.044,.133,8);
   b.rotation.y=a+PI*.49;b.rotation.x=.21;
  }
- glowRing=circle(court,.875,0xfff3a0,.012);
+ glowRing=circle(court,.92,0xfff3a0,.012);
  homeRing=circle(court,.696,0xfff260,.017,.029);
  alertRing=circle(court,.85,0xff314b,.021,.024);
+ // 4 Crow Cross Lines: start RED, fill GREEN as Crow runs start-to-end
+ const armSpecs=[[0,1,0],[0,-1,PI],[1,0,PI/2],[-1,0,-PI/2]];
+ for(let i=0;i<4;i++){
+  let [ax,az,rot]=armSpecs[i];
+  let baseMat=new T.MeshBasicMaterial({color:0xff2b40,transparent:true,opacity:.88,depthWrite:false});
+  let baseStrip=new T.Mesh(new T.PlaneGeometry(.24,3.16),baseMat);
+  baseStrip.rotation.x=-PI/2;baseStrip.rotation.z=rot;
+  baseStrip.position.set(ax*2.38,.012,az*2.38);court.add(baseStrip);crowLineStrips.push(baseStrip);
+  let fillMat=new T.MeshBasicMaterial({color:0x1fe87a,transparent:true,opacity:.95,depthWrite:false});
+  let fillStrip=new T.Mesh(new T.PlaneGeometry(.26,3.16),fillMat);
+  fillStrip.rotation.x=-PI/2;fillStrip.rotation.z=rot;
+  fillStrip.position.set(ax*.8,.015,az*.8);fillStrip.scale.set(1,.001,1);fillStrip.visible=false;court.add(fillStrip);crowLineFills.push(fillStrip);
+  let bRing=circle(court,.24,0xff2b40,.016,.065);
+  bRing.position.set(ax*3.84,.016,az*3.84);crowBeacons.push(bRing);
+ }
+ // Subtle floating 3D sunlight/starlight motes for immersive ground depth
+ if(!renderer.software){
+  let mc=72,mp=new Float32Array(mc*3);
+  for(let i=0;i<mc;i++){mp[i*3]=range(-8,8);mp[i*3+1]=range(.35,4.2);mp[i*3+2]=range(-8,8)}
+  let mg2=new T.BufferGeometry();mg2.setAttribute('position',new T.BufferAttribute(mp,3));
+  motes=new T.Points(mg2,new T.PointsMaterial({color:0xfff1c4,size:.065,transparent:true,opacity:.52,depthWrite:false}));
+  court.add(motes);
+ }
  for(let i=0;i<5;i++){
   let el=document.createElement('span');el.className='badge';$('labels').appendChild(el);badges.push(el)
  }
@@ -853,9 +877,11 @@ function gameCamera(dt){
  let m=human;
  if(keys.has('KeyZ'))yaw+=dt*2.3;if(keys.has('KeyX'))yaw-=dt*2.3;
  let sw=sin(yaw),cw=cos(yaw),k=options.motion?17:100;
- followX=damp(followX,m.x,k,dt);followZ=damp(followZ,m.z,k,dt);
+ let lead=options.motion?.18:0;
+ followX=damp(followX,m.x+m.vx*lead,k,dt);followZ=damp(followZ,m.z+m.vz*lead,k,dt);
  let d=min(zoom*(aspect()<.86?1.21:1), max(2.4,(7-max(abs(followX),abs(followZ)))/cos(pitch))),x=followX,z=followZ,sh=aspect()<.86?.58:1.07;
- let aimY=.99+.37*m.y,pan=.92;
+ let spd=hypot(m.vx,m.vz),bob=options.motion&&m.y===0?sin((m.rig?.phase||0)*TAU*2)*clamp(spd/4.2)*.026:0,dip=options.motion?-clamp(m.land/8)*.055:0;
+ let aimY=.99+.37*m.y+bob+dip,pan=.92;
  camera.position.set(x+d*sw*cos(pitch)+cw*sh,aimY+d*sin(pitch),z+d*cw*cos(pitch)-sw*sh);
  camera.lookAt(x-sw*pan+.28*cw*sh,aimY-.08,z-cw*pan-.28*sw*sh);
  camera.fov=damp(camera.fov,(aspect()<.86?66:53)+((options.motion&&hypot(m.vx,m.vz)>3)?1.6:0),19,dt);camera.updateProjectionMatrix();camera.updateMatrixWorld()
@@ -894,6 +920,38 @@ function visuals(dt){
  if(!human.crow){homeRing.position.x=human.home.x;homeRing.position.z=human.home.z;homeRing.scale.setScalar(1+.036*pulse)}
  alertRing.position.set(c.x,.023,c.z);alertRing.material.color.set(c.center>=48?0xabb7d5:c.recover?0xffba62:0xff2b39);
  alertRing.visible=!c.recover||c.recover%10<7;
+ const armDirs=[[0,1],[0,-1],[1,0],[-1,0]];
+ for(let i=0;i<4;i++){
+  let done=!!crowLines[i],ended=!!crowLineEnd[i],prog=done?1:clamp(crowLineProg[i]||0);
+  let [ax,az]=armDirs[i];
+  if(crowLineStrips[i]){
+   crowLineStrips[i].material.color.setHex(done?0x1fe87a:ended?0xffb82e:0xff2b40);
+   crowLineStrips[i].material.opacity=done?.92:ended?(.78+.18*sin(time*7+i)):(.68+.16*sin(time*4+i));
+  }
+  if(crowLineFills[i]){
+   crowLineFills[i].visible=!done&&!ended&&prog>.01;
+   if(crowLineFills[i].visible){
+    let len=3.16*prog;
+    crowLineFills[i].material.color.setHex(0xffb82e);
+    crowLineFills[i].scale.set(1,prog,1);
+    crowLineFills[i].position.set(ax*(.8+len*.5),.015,az*(.8+len*.5));
+   }
+  }
+  if(crowBeacons[i]){
+   crowBeacons[i].material.color.setHex(done?0x1fe87a:ended?0xffd237:0xff2b40);
+   crowBeacons[i].scale.setScalar(done?1:(1+.18*sin(time*5+i)));
+  }
+ }
+ if(motes){
+  motes.material.color.setHex(options.night?0x8ce8ff:0xfff0be);
+  let pa=motes.geometry.attributes.position.array;
+  for(let i=0;i<pa.length;i+=3){
+   pa[i+1]+=(.08+.04*sin(time+i))*dt;
+   pa[i]+=sin(time*.6+i)*.05*dt;
+   if(pa[i+1]>4.3)pa[i+1]=.35;
+  }
+  motes.geometry.attributes.position.needsUpdate=true;
+ }
  updateParticles(dt);drawHud()
 }
 function particles(p,c,num=14,force=1){
@@ -915,7 +973,7 @@ function updateParticles(dt){
 
 
 const homes=[[-3,-3],[3,-3],[-3,3],[3,3]].map(([x,z],i)=>({x,z,i,name:'ABCD'[i]})),origin={x:0,z:0},names=['You','Kabir','Mira','Dev','Anya'];
-let defender,runners,human,tick=0,secured=0,eggs=[-1,-1,-1,-1],matchRound=0,order=[],limit=4500,result=null,startAt=0,age=0;
+let defender,runners,human,tick=0,secured=0,eggs=[-1,-1,-1,-1],crowLines=[0,0,0,0],crowLineEnd=[0,0,0,0],crowLineProg=[0,0,0,0],matchRound=0,order=[],limit=4500,result=null,startAt=0,age=0;
 const fixed=1/60;
 function initPlayers(){
  if(!players.length)players=[hero,...kits.map(c=>character(c))].map((rig,i)=>({rig,index:i,name:names[i],score:0}));
@@ -937,7 +995,7 @@ function resetRound(){
   Object.assign(p,{x,z,home,crow:id<0,angle:atan2(-x,-z),y:0,vy:0,vx:0,vz:0,land:0,jumpCD:0,axis:'z',grab:0,hold:0,secured:false,egg:-1,wind:0,reach:0,center:0,recover:0,ping:0,won:false,walked:0,edge:0,stealAt:245+id*164+floor(range(0,65)),feint:range(0,6),target:null,commit:0,aiTurn:0,aiTag:0,route:0});
   if(p.rig)Object.assign(p.rig,{phase:0,strong:0,bend:0,lean:0})
  }
- tick=0;secured=0;eggs.fill(-1);result=null
+ tick=0;secured=0;eggs.fill(-1);crowLines=[0,0,0,0];crowLineEnd=[0,0,0,0];crowLineProg=[0,0,0,0];result=null
 }
 function nearest(c,air=true){
  let best=null,r=.8500001;
@@ -961,7 +1019,7 @@ function runAI(p){
    speed=2.65
   }else{
    target={x:rx*.397,z:rz*.404};speed=4.2;
-   wants=d<=.75;
+   wants=d<=.9;
    if(!wants&&dist(p,defender)<1.36&&d<1.9&&defender.center<40&&defender.recover===0&&defender.crow&&tick-p.stealAt<42){
     target={x:rx*1.42,z:rz*1.43}
    }
@@ -1029,7 +1087,7 @@ function advance(p,input){
    p.vy-=19.8*fixed;p.y+=p.vy*fixed;
    if(p.y<=0){p.y=p.vy=0;p.land=8;eventFX('land',p)}
   }
-  let catching=input.wants&&d<=.750001&&(p.egg===-1||dx*p.x+dz*p.z<=0)&&!p.secured;
+  let catching=input.wants&&d<=.900001&&(p.egg===-1||dx*p.x+dz*p.z<=0)&&!p.secured;
   let depositing=p.egg>=0&&dist(p,p.home)<=.625;
   if(catching||depositing&&(dx*(p.x-p.home.x)+dz*(p.z-p.home.z)<=.001)){
    dx=dz=0;
@@ -1078,10 +1136,30 @@ function simulate(){
   c.wind=6;let near=nearest(c);
   if(near)c.angle=atan2(near.x-c.x,near.z-c.z)
  }
+ const arms=[[abs(c.x)<.28&&c.z>.55,c.z],[abs(c.x)<.28&&c.z<-.55,-c.z],[abs(c.z)<.28&&c.x>.55,c.x],[abs(c.z)<.28&&c.x<-.55,-c.x]];
+ for(let i=0;i<4;i++){
+  let [onArm,pos]=arms[i];
+  if(onArm&&!crowLines[i]){
+   if(!crowLineEnd[i]){
+    crowLineProg[i]=max(crowLineProg[i],clamp((pos-.78)/2.87));
+    if(pos>=3.65){crowLineEnd[i]=1;crowLineProg[i]=1;eventFX('lineEnd',c)}
+   }
+  }
+ }
+ if(hypot(c.x,c.z)<=1.05){
+  for(let i=0;i<4;i++){
+   if(crowLineEnd[i]&&!crowLines[i]){
+    crowLines[i]=1;crowLineProg[i]=1;eventFX('line',c);
+   }
+  }
+  if(crowLines[0]&&crowLines[1]&&crowLines[2]&&crowLines[3]&&eggs.includes(-1)){
+   return endRound(true,'The Crow completed all 4 lines and returned to the nest');
+  }
+ }
  for(let p of players)if(!p.crow){
-  if(inputs[p.index].wants&&!p.secured&&p.egg<0&&p.y===0&&hypot(p.x,p.z)<=.7500001){
+  if(inputs[p.index].wants&&!p.secured&&p.egg<0&&p.y===0&&hypot(p.x,p.z)<=.9000001){
    p.grab++;
-   if(p.grab>=18){
+   if(p.grab>=5){
     let id=eggs.indexOf(-1);
     if(id>=0){eggs[id]=p.index;p.egg=id;eventFX('grab',p)}
     p.grab=0
@@ -1089,9 +1167,9 @@ function simulate(){
   }else p.grab=0
  }
  for(let p of runners){
-  if(p.egg>=0&&p.y===0&&dist(p,p.home)<=.625){
+  if(p.egg>=0&&p.y===0&&dist(p,p.home)<=.65){
    p.hold++;
-   if(p.hold>=24){p.secured=true;p.atHome=tick;p.egg=-1;p.hold=0;secured++;eventFX('home',p)}
+   if(p.hold>=8){p.secured=true;p.atHome=tick;p.egg=-1;p.hold=0;secured++;eventFX('home',p)}
   }else p.hold=0
  }
  if(secured===4)return endRound(false,'All four eggs are home');
@@ -1131,6 +1209,8 @@ function eventFX(kind,p){
   else tone(kind==='land'?167:135,51,.12,kind==='land'?.29:.138,'triangle')
  }
  if(kind==='ping'){melody([784,1047],.095);message(p===human?'Signal sent!':p.name+' needs a distraction')}
+ if(kind==='lineEnd'){particles(p,0xffd237,14,.9);tone(660,880,.14,.16);if(defender===human)message('Line end reached! Return to nest',1.3)}
+ if(kind==='line'){let done=crowLines.filter(Boolean).length;particles(p,0x1fe87a,22,1.1);melody([587,784,1047],.06,.2);message(done>=4?'All 4 Crow lines GREEN!':'Crow line '+done+'/4 GREEN!',1.5)}
  if(kind==='boundary'&&p===human)message('Court boundary',.5)
 }
 function setText(id,t){let el=$(id);if(el.textContent!==t)el.textContent=t}
@@ -1150,14 +1230,14 @@ function drawHud(){
   else if(c.recover){hint='Recovering';amt=1-c.recover/36}
   else if(nearest(c,false))hint='Tag now!';
   else if(c.center){hint='Keep moving';amt=1-c.center/48}
-  else hint='Chase runners along the cross';
+  else{let lc=crowLines.filter(Boolean).length,ret=crowLineEnd.some((v,i)=>v&&!crowLines[i]);hint=ret?'Return to nest to turn line GREEN! ('+lc+'/4)':lc<4?'Visit red line end & return to nest ('+lc+'/4 green)':'All 4 lines GREEN! Tag a runner';amt=lc/4}
  }else if(p.egg>=0){
   let home=dist(p,p.home);
-  if(p.hold){hint='Securing egg…';amt=p.hold/24}
+  if(p.hold){hint='Securing egg…';amt=p.hold/8}
   else hint='Return to '+p.home.name+'  ·  '+home.toFixed(1)+' m';
  }else if(p.secured)hint='Egg safe! Help distract the Crow';
- else if(d<=.75){hint=p.grab?'Taking egg…':touchMode()?'Hold Grab':'Hold '+keyName(binds.grab)+' to grab';amt=p.grab/18}
- else hint=(d<1.6?(touchMode()?'Hold Grab':'Hold '+keyName(binds.grab)):'Reach the nest')+'  ·  '+d.toFixed(1)+' m';
+ else if(d<=.9){hint=p.grab?'Grabbing!':touchMode()?'Tap Grab':'Press '+keyName(binds.grab)+' to grab';amt=p.grab/5}
+ else hint=(d<1.8?(touchMode()?'Tap Grab':'Press '+keyName(binds.grab)):'Reach the nest')+'  ·  '+d.toFixed(1)+' m';
  $('prompt').hidden=countdown||state==='end';setText('hint',hint);$('fill').style.width=(100*amt)+'%';
  let target=$('target');target.hidden=!runner||p.secured||dist(p,to)<1.29||countdown;
  if(!target.hidden){
@@ -1278,7 +1358,7 @@ function nextRound(){
  let guard=human.crow;
  $('role').innerHTML=icon(guard?'hand':'egg')+(guard?'Crow':'Runner '+human.home.name);
  setText('round',mode==='match'?'Round '+(matchRound+1)+'/5':'Time');
- setText('guide',guard?'Stay on the cross. Tag a runner!':'Steal an egg and return to '+human.home.name);
+ setText('guide',guard?'Run all 4 red lines start-to-end to turn them green & tag runners!':'Snatch an egg fast and return to '+human.home.name);
  setText('act',guard?'TAG':'GRAB');$('act').setAttribute('aria-label',guard?'Tag':'Grab');show('ping',!guard);show('jump',!guard);
  state='count';startAt=3;acc=0;last=performance.now();tone(520,520,.15)
 }
@@ -1364,7 +1444,7 @@ for(let id of ['stick','act','jump','ping']){
   if(id==='stick'){joystick(e);return}
   let key=id==='act'?(human?.crow?'jump':'grab'):id==='ping'?'signal':id;
   keys.add(key);pressed[key]=true;
-  if(id==='act'&&!human?.crow)tapGrabUntil=performance.now()+450;
+  if(id==='act'&&!human?.crow)tapGrabUntil=performance.now()+240;
   if(id==='jump')tapGrabUntil=0;
   if(net)sendControl()
  };
@@ -1782,7 +1862,7 @@ function syncNotice(str){show('syncNote',!!str);setText('syncNote',str)}
 function syncState(s){
  let n=net;if(s.epoch!==n.epoch)netBegin(s);
  const timeNow=performance.now(),oldPhase=n.phase,oldCount=Math.ceil(startAt),oldLock=n.frozen;
- n.phase=s.phase;n.frozen=!!s.lost;tick=s.tick;eggs=s.eggs;secured=s.secured;
+ n.phase=s.phase;n.frozen=!!s.lost;tick=s.tick;eggs=s.eggs;secured=s.secured;if(s.lines)crowLines=s.lines;if(s.lineEnd)crowLineEnd=s.lineEnd;if(s.lineProg)crowLineProg=s.lineProg.map(v=>v/100);
  if(n.frozen){
   syncNotice('Waiting for '+s.lost[0]+' · '+Math.ceil(s.lost[1]/1000)+' s');clearKeys()
  }else if(oldLock){syncNotice('');clearKeys();n.lastInput=null;n.inputs=[]}

@@ -19,7 +19,7 @@ export function createRoom(code,send,drop,now=()=>Date.now()){
   u.jump=u.tag=u.ping=false;s.ack=s.seq;return ret
  }
  const homes=[[-3,-3],[3,-3],[-3,3],[3,3]].map(([x,z],i)=>({x,z,i,name:'ABCD'[i]})),origin={x:0,z:0},names=['You','Kabir','Mira','Dev','Anya'];
-let defender,runners,human,tick=0,secured=0,eggs=[-1,-1,-1,-1],matchRound=0,order=[],limit=4500,result=null,startAt=0,age=0;
+let defender,runners,human,tick=0,secured=0,eggs=[-1,-1,-1,-1],crowLines=[0,0,0,0],crowLineEnd=[0,0,0,0],crowLineProg=[0,0,0,0],matchRound=0,order=[],limit=4500,result=null,startAt=0,age=0;
 const fixed=1/60;
 function resetRound(){
  defender=players[order[matchRound]];runners=Array.from({length:4},(_,i)=>players[order[(matchRound+1+i)%5]]);
@@ -28,7 +28,7 @@ function resetRound(){
   Object.assign(p,{x,z,home,crow:id<0,angle:atan2(-x,-z),y:0,vy:0,vx:0,vz:0,land:0,jumpCD:0,axis:'z',grab:0,hold:0,secured:false,egg:-1,wind:0,reach:0,center:0,recover:0,ping:0,won:false,walked:0,edge:0,stealAt:245+id*164+floor(range(0,65)),feint:range(0,6),target:null,commit:0,aiTurn:0,aiTag:0,route:0});
   if(p.rig)Object.assign(p.rig,{phase:0,strong:0,bend:0,lean:0})
  }
- tick=0;secured=0;eggs.fill(-1);result=null
+ tick=0;secured=0;eggs.fill(-1);crowLines=[0,0,0,0];crowLineEnd=[0,0,0,0];crowLineProg=[0,0,0,0];result=null
 }
 function nearest(c,air=true){
  let best=null,r=.8500001;
@@ -52,7 +52,7 @@ function runAI(p){
    speed=2.65
   }else{
    target={x:rx*.397,z:rz*.404};speed=4.2;
-   wants=d<=.75;
+   wants=d<=.9;
    if(!wants&&dist(p,defender)<1.36&&d<1.9&&defender.center<40&&defender.recover===0&&defender.crow&&tick-p.stealAt<42){
     target={x:rx*1.42,z:rz*1.43}
    }
@@ -120,7 +120,7 @@ function advance(p,input){
    p.vy-=19.8*fixed;p.y+=p.vy*fixed;
    if(p.y<=0){p.y=p.vy=0;p.land=8;eventFX('land',p)}
   }
-  let catching=input.wants&&d<=.750001&&(p.egg===-1||dx*p.x+dz*p.z<=0)&&!p.secured;
+  let catching=input.wants&&d<=.900001&&(p.egg===-1||dx*p.x+dz*p.z<=0)&&!p.secured;
   let depositing=p.egg>=0&&dist(p,p.home)<=.625;
   if(catching||depositing&&(dx*(p.x-p.home.x)+dz*(p.z-p.home.z)<=.001)){
    dx=dz=0;
@@ -169,10 +169,30 @@ function simulate(){
   c.wind=6;let near=nearest(c);
   if(near)c.angle=atan2(near.x-c.x,near.z-c.z)
  }
+ const arms=[[abs(c.x)<.28&&c.z>.55,c.z],[abs(c.x)<.28&&c.z<-.55,-c.z],[abs(c.z)<.28&&c.x>.55,c.x],[abs(c.z)<.28&&c.x<-.55,-c.x]];
+ for(let i=0;i<4;i++){
+  let [onArm,pos]=arms[i];
+  if(onArm&&!crowLines[i]){
+   if(!crowLineEnd[i]){
+    crowLineProg[i]=max(crowLineProg[i],clamp((pos-.78)/2.87));
+    if(pos>=3.65){crowLineEnd[i]=1;crowLineProg[i]=1;eventFX('lineEnd',c)}
+   }
+  }
+ }
+ if(hypot(c.x,c.z)<=1.05){
+  for(let i=0;i<4;i++){
+   if(crowLineEnd[i]&&!crowLines[i]){
+    crowLines[i]=1;crowLineProg[i]=1;eventFX('line',c);
+   }
+  }
+  if(crowLines[0]&&crowLines[1]&&crowLines[2]&&crowLines[3]&&eggs.includes(-1)){
+   return endRound(true,'The Crow completed all 4 lines and returned to the nest');
+  }
+ }
  for(let p of players)if(!p.crow){
-  if(inputs[p.index].wants&&!p.secured&&p.egg<0&&p.y===0&&hypot(p.x,p.z)<=.7500001){
+  if(inputs[p.index].wants&&!p.secured&&p.egg<0&&p.y===0&&hypot(p.x,p.z)<=.9000001){
    p.grab++;
-   if(p.grab>=18){
+   if(p.grab>=5){
     let id=eggs.indexOf(-1);
     if(id>=0){eggs[id]=p.index;p.egg=id;eventFX('grab',p)}
     p.grab=0
@@ -180,9 +200,9 @@ function simulate(){
   }else p.grab=0
  }
  for(let p of runners){
-  if(p.egg>=0&&p.y===0&&dist(p,p.home)<=.625){
+  if(p.egg>=0&&p.y===0&&dist(p,p.home)<=.65){
    p.hold++;
-   if(p.hold>=24){p.secured=true;p.atHome=tick;p.egg=-1;p.hold=0;secured++;eventFX('home',p)}
+   if(p.hold>=8){p.secured=true;p.atHome=tick;p.egg=-1;p.hold=0;secured++;eventFX('home',p)}
   }else p.hold=0
  }
  if(secured===4)return endRound(false,'All four eggs are home');
@@ -288,7 +308,7 @@ function simulate(){
  function snapshot(){
   if(phase==='lobby'||phase==='closed'||phase==='empty')return;
   lastState=now();let wait=roster.find(s=>s&&!s.id);
-  let st={k:'state',n:++serial,epoch,phase,tick,matchRound,order,secured,eggs:eggs.slice(),until:max(0,phaseEnd-(paused||lastState)),events,
+  let st={k:'state',n:++serial,epoch,phase,tick,matchRound,order,secured,eggs:eggs.slice(),lines:crowLines.slice(),lineEnd:crowLineEnd.slice(),lineProg:crowLineProg.map(v=>round(v*100)),until:max(0,phaseEnd-(paused||lastState)),events,
    lost:paused&&wait?[wait.name,max(0,wait.deadline-lastState)]:null,
    result:result?[result.crowWins,result.reason,result.victim?.index??-1]:null,
    frames:players.map(p=>[round(p.x*1000),round(p.z*1000),round(p.y*1000),round(p.vx*1000),round(p.vz*1000),round(p.vy*1000),round(wrap(p.angle)*1000),p.egg,+p.secured,p.grab,p.hold,p.center,p.recover,p.wind,p.reach,p.land,p.ping,p.jumpCD,p.score,p.axis==='x'?1:0,+p.won,roster[p.index]?.ack||0])};
