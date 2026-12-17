@@ -1,88 +1,93 @@
-# Steal the Egg 3D (React + Vite + Three.js + PeerJS)
+# Steal the Egg — Caldera Heist (v2)
 
-Exact React conversion of **Steal the Egg Multiplayer**, preserving all 3D graphics, embedded fonts, courts (Sunset & Galaxy), character customization, procedural Web Audio, and PeerJS WebRTC multiplayer.
+A 4v4 multiplayer browser game in a volcanic caldera. One mode: **Heist → Eruption → Escape**.
+Built with React + Vite + three.js, multiplayer over the original PeerJS rooms (no server needed).
 
-## Bubble Blitz
+## How a match works
+- **2 rounds, sides swap.** Team Obsidian steals first, then Team Jade. Bots fill every empty seat.
+- **Phase 1 · Heist (2:30).** Stealers spawn at a vault they pick, lift eggs from the Nest altar (hold **F**, 1.2 s)
+  and carry them into any vault circle. Protectors tag Stealers to bust them (5 s respawn, the egg flies home).
+  Lifting an egg sounds the **Nest Alarm** and outlines the carrier for 3 s. Overtime runs while an egg is carried (max 15 s).
+- **Eruption (10 s).** Camera-cut cinematic. Protectors transform into **Hunters**; the first safe zone is revealed.
+- **Phase 2 · Escape (3:00).** Each Stealer holds a stolen egg (100 HP). Green zones heal 20 HP/s and block damage, then close.
+  The skyship lands at 1:30; stand in its beam 3 s to extract. Lava rises at 2:15 and floods the low walkways.
+  Downed Stealers bleed out in 15 s unless revived (3 s, 1.5 s in a zone). Hunters execute downed Stealers and secure dropped eggs.
+- **Scoring:** 1 point per egg stolen, 2 per egg extracted. Tied after 2 rounds → sudden death (60 s Heist each side).
 
-Choose **Play Bubble Blitz** for a solo run, **Solo modes → Guard & fire** to protect the nest, or **Play with friends → Bubble Blitz** to host a room. Refresh all players’ tabs before joining after a game update.
+### Kits
+| Stealer | Protector | Hunter |
+|---|---|---|
+| Glue Gun (Stuck 10 s / 6 s), Smoke Gun (cloud + Blinded), Gust Blaster (knockback, can push into lava), Dash, toss egg | Tag (2.2 m), Dash, Nest Alarm (optional Snare Net in config) | Ember Blaster (18 dmg, 8/mag), Ground Slam, Claw, Execute, Secure, Dash |
 
-- **Aim and fire.** Drag to look around. Hold the left mouse button, E (the Grab key), or FIRE on a touchscreen. The sight turns gold over a rival and green over a trapped teammate. Shots trap rivals for up to 1.1 seconds or free a teammate instantly. After popping, players are immune to another bubble for 2.25 seconds.
-- **Run or guard.** Eight runners race four Crows. Run through the nest to pick up an egg automatically and take it to your letter for 2 team points. As a Crow, touch a runner or use Space or Tag within reach to score 1. Runners can jump over shots and tags. A tag shield protects against tags only.
-- **Switch sides.** Tagged runners join the Crows for up to eight seconds. Every third delivery or a delivery by the last runner rescues up to two teammates. If all runners get caught, everyone returns to their starting team and play continues.
-- **Beat the clock.** After 30 seconds shots bounce once. After 60 seconds each volley fires three bouncing shots. The higher team score at 90 seconds wins. Equal scores are a draw.
+## Controls
+Desktop: **WASD** move · **mouse** look (click to lock) · **Space** jump (hold for height) · **Shift** sprint · **Ctrl/Alt** dash ·
+**LMB** fire/tag · **RMB** aim · **1/2/3** or wheel guns · **F** interact · **G** toss egg · **Q** slam · **E** claw · **Z** ping ·
+**C** swap shoulder · **Tab** scores · **Esc** menu. Jump forward into ledges to mantle.
 
-The room host simulates movement, firing, hits, team changes and scoring. Players send aim and fire inputs. Bots lead moving targets, shoot at carriers and rescue teammates. Classic, Crow Rush and Arcade keep their own controls and objectives.
-
-## Arcade
-
-Go to **Solo modes → Arcade** or **Play with friends → Host Arcade**. Choose a mode and arena, then start or share the room code. Refresh all tabs before joining a room after an update. Rooms support 2–12 people, with bots filling the other seats. Egg Escape is solo only.
-
-| Mode | How to win |
-| --- | --- |
-| Chaos Rush | Bank 56 points in 90 seconds. Pick the first event or let the game surprise you. Events start after 8 seconds and repeat every 20 seconds for 9 seconds each. |
-| Living Egg | Deliver 52 eggs. Happy and excited eggs speed you up, sleepy ones slow you down, scared eggs attract Crows and angry eggs can escape. Use Signal to calm an egg. A nearby push charge can hatch it. |
-| Secret Traitor | Bank 44 eggs. The traitor wins with the Crows and uses Signal to discard an egg, plant bait and jam a nearby pad for five seconds. Solo players can choose their role. |
-| King of the Egg | Hold the egg for the longest cumulative time. Hold Grab next to the carrier to steal after the shield expires. |
-| Egg Heist | Raid the opposite team's nest and return to A or D. Hold Grab beside a rival carrier to recover a stolen egg. |
-| Protect the Baby | Grab a chick, then escort it to your pad. Crows can intercept chicks. Deliver 40 together. |
-| Egg Escape | Survive as long as possible. A new wave starts every 15 seconds. Deliver eggs for shields. Reach wave three for a streak win. |
-
-**Controls** — Hold E or tap Grab for loose eggs. Press again to pass to a teammate where available. Jump for high catches. A long relay earns three personal points and an extra delivery point. Q or Signal fakes a pass. F pushes and Space jumps. C faces your objective. Crows tag with Space and use 1–5 or the power bar for Dash, Clone, Trap, Vision and Blast. Tags stun and force drops in Arcade.
-
-**Mystery eggs** — Gold scores three points. Ice leaves a slippery trail. Bomb explodes on a fuse. Ghost hides the carrier briefly. Giant needs another runner nearby. Rainbow grants a temporary boost. Baby hatches into a chick.
-
-**Arenas** — Pirate Island has moving bridges, Space Station alternates gravity, Haunted Mansion has disappearing walls and portals, Jungle Temple has moving logs and shortcuts, Candy World has bounce pads and syrup, and Rooftop City has gaps and zip lines. They share the 3D court and camera.
-
-**Shell shop** — Open the level button in Arcade to equip cosmetic costumes, dances and trails. XP, shells, achievements, win streaks and records are saved in this browser's local storage. The daily challenge resets at midnight UTC. Equipped cosmetics appear locally in Arcade.
-
-## Crow Rush
-
-Pick **Solo modes** and choose **Run for eggs** or **Play as Crow**. For a group, choose **Play with friends → Crow Rush**. The host starts with 2–12 people and bots fill the rest. Everyone should refresh before joining a room after a version update.
-
-- **Two captains and ten runners** start on a larger court. The host can choose the first captain. The second is another person when at least four people play, otherwise a bot.
-- **Runners** have 90 seconds to deliver 16 eggs as a team. Hold E or tap Grab at the nest, then stand on your letter. Eggs return to the nest on staggered timers. Jump over tags or signal with Q to draw a bot away.
-- **Crows** roam freely. Touch a runner or use Space or Tag to reach farther. A tag sends a carried egg back and puts that runner on your team. Crows win when all runners turn or time expires.
-- **Rescues** happen every third delivery and whenever the last runner scores. Up to two players return to the runners in the order they were tagged. The two starting captains stay Crows.
-- **Protection** covers the nest, the opening three seconds and brief windows after a pickup, delivery or rescue. Gray rings mean a Crow is recovering. A Crow that stays inside the nest too long must leave before tagging again.
-- **Scoring** awards 2 points per delivery, 1 per tag and 3 for a win. Recruited Crows need at least one tag to earn the Crow win bonus.
-- **Radar** rotates with the camera. White marks you, red marks Crows, cyan marks runners and gold marks carriers, available eggs and your home. Press C or tap the eye to face your objective.
-
-The same 60 Hz simulation runs in solo play and on the host. The host handles tags, rescues and egg ownership. Keep the host tab open for the full match.
-
-## Classic
-
-Five-player Runner, Crow and Five rounds are still available. The Crow predicts crossings and completes patrols on the red lines. Runners can jump over pushes and tags.
-
-## Runner moves
-
-- Press **Q** or tap Signal to wave and distract the Crow.
-- Press **F** or tap **Push** to shove nearby runners, including bots. A cyan ring marks the 1.45 m range for 0.3 seconds before the push lands. Jump with **Space** to dodge.
-- Push an egg carrier toward their home for a stronger boost. A shove never takes away their egg. The Crow cannot push or be pushed.
-- Push recharges in four seconds. After getting pushed, you have one second of protection before you can push or be pushed again.
-
-Keyboard controls can be changed in Settings. Solo and multiplayer use the same rules. Players on an older version should refresh before joining a new room.
+Mobile: left stick, drag the right side to look, on-screen Fire / Jump / Dash / Use / Toss / Run, gun wheel, Slam and Claw as Hunter.
 
 ## Run locally
-
 ```bash
 npm install
 npm run dev
 ```
+Open http://localhost:5173 and press **Quick Play** (you + 7 bots), or **Create Room** and share the code.
 
-Run the gameplay tests with `node --test` on Node.js 20 or newer.
+### Tests
+```bash
+npm test
+```
+Covers the movement numbers from the spec (jump apex, distances, coyote, buffer, dash, mantle, stamina, slopes),
+status-effect rules, a full bot match (2 rounds, side swap, scoring), and client prediction against the room authority at 150 ms RTT.
 
-## Build for production
+### Test and debug flags
+| URL flag | Effect |
+|---|---|
+| `?lag=150` | Adds 150 ms round-trip latency to this tab's traffic (netcode testing). |
+| `?quality=low` (`medium`, `high`, `ultra`) | Overrides the saved graphics preset. |
+| `?debug=1` | Solo rooms only: accepts `dbg` messages (`window.__egg.S().send({k:'dbg', op:'phase', ph:4})`) to stage phases. |
 
+## Build and deploy
 ```bash
 npm run build
 npm run preview
 ```
+Vercel: push the repo and import it (Vite is auto-detected), or `npx vercel --prod`. Multiplayer is peer-to-peer
+(PeerJS, same as v1): the host's tab runs the room in a Web Worker, so no game server is needed. Keep the host tab open.
 
-## Deploy to Vercel
+## Code map
+| Path | What |
+|---|---|
+| `src/shared/game.config.ts` | **Every gameplay number** (05-tech §6) plus bot and graphics presets. |
+| `src/shared/arena.js` | Caldera Nest layout: one description for collision, navigation and visuals. |
+| `src/shared/collision.js`, `movement.js` | Kinematic capsule controller (04): coyote, buffer, variable jump, apex hang, dash, mantle, knockback. |
+| `src/shared/match.js` | Authoritative match: phases, eggs, weapons, status effects, zones, extraction, hazards, scoring. |
+| `src/shared/bots.js` | Nav-graph bots with jump links; same input commands as players. |
+| `src/engine/transport.js` | v1 PeerJS / BroadcastChannel transport, moved verbatim (+ `?lag`). |
+| `src/engine/createRoom.js`, `roomWorker.js` | v1 room lifecycle (join, tokens, lobby, pause, rate limits) running the v2 match. |
+| `src/client/*` | Renderer + post FX, procedural materials, world, lava/sky, characters, FX, camera, input, audio, HUD, session (prediction / interpolation), game controller. |
+| `src/ui/*` | React screens and HUD markup. |
+| `docs/v2-plan.md` | Multiplayer map and the list of files touched. |
+| `assets/CREDITS.md` | Asset sources and licenses. |
 
-```bash
-npx vercel login
-npx vercel --prod
-```
+## Screenshots
+`docs/screenshots/`: main menu, lobby, Phase 1 at the Nest, Gust/Smoke/Glue, the Eruption (wide + Hunters),
+Phase 2 on a rope bridge, extraction, round results, match results with MVPs, and the mobile HUD (portrait + landscape).
+They were captured in a headless software renderer, so they show the High preset without a GPU.
 
-Or push this folder to a GitHub repository and import it on [vercel.com/new](https://vercel.com/new) (Vercel auto-detects Vite).
+## Known issues and limits
+- **Performance is measured by budget, not FPS.** High: ~287k triangles in view and 86 draw calls per frame
+  (shadows + post included). FPS on real desktop and phone GPUs has not been measured yet.
+- **Mobile Low preset is ~260k triangles**, above the 150k budget. Characters are ~19k triangles each (the v1 model).
+- **Characters keep the v1 stylised 3D look by request.** They are upgraded (PBR, rim light, gear, Hunter embers),
+  not replaced with realistic scanned humanoids. No foot IK on slopes (the arena's ramps are shallow).
+- **No KTX2 / meshopt / Draco**: nothing is downloaded. Textures and meshes are generated at load, so there is
+  nothing to compress.
+- **Cross-device WebRTC was not exercised in this build's tests**, because the PeerJS broker was unreachable from the test
+  sandbox. The two-tab BroadcastChannel path and the room protocol were tested; the transport code is unchanged from v1.
+- **Bots:** Easy and Normal bots use bridges only. Hard bots also use the stepping stones and sometimes fall in.
+- **Host tab:** as in v1, if the host tab is frozen for more than 6.4 s, the room drops the host's seat.
+- Not built: Decoy Gun (alternative), rope-bridge snap ("Could"). Snare Net is implemented but off
+  (`CONFIG.protector.snareNet.enabled`).
+- 01-core-gameplay, 07-roadmap and the spec README were not provided. Rules they would define (scoring, zone
+  schedule, sudden death) are derived and marked in `game.config.ts`.
