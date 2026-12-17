@@ -67,7 +67,7 @@ export function buildArena() {
   }
   const protectorSpawns = [0, 1, 2, 3].map((i) => {
     const a = (i * 90) * DEG;
-    return { x: sin(a) * 1.0, y: altar, z: cos(a) * 1.0, facing: a };
+    return { x: sin(a) * 2.4, y: altar, z: cos(a) * 2.4, facing: a };
   });
 
   // ---------- Vaults and main bridges ----------

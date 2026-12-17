@@ -127,7 +127,7 @@ void triplanar(){
   vec3 wn = normalize(vWN);
   diffuseColor.rgb *= triA.rgb;
   float ashMask = smoothstep(.55, .95, wn.y) * smoothstep(.35, .65, triN.a + (uAshAmt - .5) * .6) * (uAshAmt + uAsh * .5);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.27, .255, .245) * (.8 + .4 * triN.a), clamp(ashMask, 0., 1.));`)
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19, .18, .175) * (.75 + .5 * triN.a), clamp(ashMask, 0., .85));`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
   roughnessFactor *= triN.b;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>

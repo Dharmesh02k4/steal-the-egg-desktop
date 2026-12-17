@@ -102,7 +102,7 @@ export function modsFor(p, phase, t, slamReady) {
 export function stepMatch(M, cmds) {
   M.tick++;
   TICK_REF = M.tick;
-  M.t += DT;
+  M.t = M.hold != null ? M.hold : M.t + DT;
   const W = world();
   const len = phaseLength(M);
   // Bots think with the same inputs as people.
@@ -828,3 +828,24 @@ export function packMatch(M) {
 }
 export function statsOf(M) { return M.players.map((p) => ({ seat: p.seat, ...p.stats })); }
 export { TYPE_ID };
+
+// Test hook (solo rooms created with ?debug=1 only): jump phases, place the player, apply effects.
+export function debugOp(M, seat, o) {
+  const p = M.players.find((q) => q.seat === seat);
+  if (!p) return;
+  if (o.op === 'phase') {
+    if (o.ph === PHASE.ERUPTION || o.ph === PHASE.ESCAPE) {
+      M.eggs.forEach((e, i) => { if (i < (o.eggs ?? 3)) { e.state = EGG.VAULT; e.vault = i % 4; } });
+      M.stolen = o.eggs ?? 3;
+      setPhase(M, PHASE.ERUPTION);
+      if (o.ph === PHASE.ESCAPE) setPhase(M, PHASE.ESCAPE);
+    } else setPhase(M, o.ph);
+  }
+  if (o.op === 'time' && Number.isFinite(o.t)) M.t = o.t;
+  if (o.op === 'hold') M.hold = o.on ? M.t : null;
+  if (o.op === 'pos') { Object.assign(p.mv, { x: o.x, y: o.y, z: o.z, vx: 0, vy: 0, vz: 0 }); if (Number.isFinite(o.f)) p.mv.facing = o.f; }
+  if (o.op === 'fx') { p.fx[o.fx] = o.dur; }
+  if (o.op === 'hp') p.hp = o.hp;
+  if (o.op === 'egg') { const e = M.eggs.find((q) => q.state === EGG.NEST || q.state === EGG.VAULT); if (e) grabEgg(M, p, e); }
+  if (o.op === 'others') for (const q of M.players) if (q !== p && Number.isFinite(o.x)) { const k = M.players.indexOf(q); Object.assign(q.mv, { x: o.x + Math.cos(k) * 3, y: o.y, z: o.z + Math.sin(k) * 3 }); }
+}

@@ -1,5 +1,5 @@
 import { CONFIG } from '../shared/game.config.ts';
-import { createMatch, stepMatch, packFrame, packPrivate, packMatch, pickVault, statsOf } from '../shared/match.js';
+import { createMatch, stepMatch, packFrame, packPrivate, packMatch, pickVault, statsOf, debugOp } from '../shared/match.js';
 import { unpackCmd, emptyCmd } from '../shared/protocol.js';
 
 export const ROOM_VERSION = 7;
@@ -15,7 +15,7 @@ export function createRoom(code, send, drop, now = () => Date.now()) {
   const clamp = (x, a = 0, b = 1) => min(b, max(a, x));
   let phase = 'empty', roster = Array(SEATS).fill(null), handles = new Map(), serial = 0, epoch = 0, nextTick = now(), phaseEnd = 0, paused = 0, lastState = 0;
   let difficulty = CONFIG.bots.difficulty, suddenDeath = CONFIG.match.suddenDeath, bots = { A: 0, B: 0 };
-  let match = null, lineup = [], roundIndex = 0, rounds = [], score = { A: 0, B: 0 }, stats = [], finalInfo = null, events = [];
+  let debugRoom = false, resultHold = false, match = null, lineup = [], roundIndex = 0, rounds = [], score = { A: 0, B: 0 }, stats = [], finalInfo = null, events = [];
   const idle = () => emptyCmd();
   function cleanName(v) { return String(v || '').normalize('NFKC').replace(/[^\p{L}\p{M}\p{N} ._-]/gu, '').trim().slice(0, 16); }
   function cleanLook(obj) { let out = {}; for (let [k, hi] of Object.entries({ top: 5, cut: 3, skin: 4, hair: 4, glasses: 2, gender: 1, beard: 1 })) { let v = obj?.[k]; out[k] = Number.isInteger(v) ? clamp(v, 0, hi) : 0; } return out; }
@@ -75,7 +75,7 @@ export function createRoom(code, send, drop, now = () => Date.now()) {
     score = { ...match.score };
     for (const st of statsOf(match)) { const t = stats[st.seat]; for (const k in st) if (k !== 'seat') t[k] += st[k]; }
     rounds.push({ ...r, round: roundIndex, suddenDeath: match.suddenDeath });
-    phase = 'result'; phaseEnd = now() + CONFIG.match.roundResultSec * 1000; snapshot(); table();
+    phase = 'result'; phaseEnd = now() + (resultHold ? 60000 : CONFIG.match.roundResultSec * 1000); snapshot(); table();
   }
   function nextRound() {
     const base = CONFIG.match.rounds;
@@ -84,6 +84,10 @@ export function createRoom(code, send, drop, now = () => Date.now()) {
     const sd = rounds.filter((r) => r.suddenDeath);
     if (roundIndex === base && score.A === score.B && suddenDeath) return begin();
     if (roundIndex > base && sd.length % 2 === 1) return begin();
+    finalize();
+  }
+  function finalize() {
+    const sd = rounds.filter((r) => r.suddenDeath);
     // Winner: points; sudden death breaks ties on eggs, then on total steal time.
     let winner = score.A > score.B ? 'A' : score.B > score.A ? 'B' : '';
     if (!winner && sd.length) {
@@ -126,7 +130,7 @@ export function createRoom(code, send, drop, now = () => Date.now()) {
     if (slot === 0) {
       phase = 'lobby';
       if (Number.isInteger(m.difficulty)) difficulty = clamp(m.difficulty, 0, 2);
-      if (m.solo === true) { bots = { A: TEAM - 1, B: TEAM }; }
+      if (m.solo === true) { bots = { A: TEAM - 1, B: TEAM }; debugRoom = m.debug === true; }
     }
     handles.set(id, slot); greet(id); table();
   }
@@ -158,6 +162,18 @@ export function createRoom(code, send, drop, now = () => Date.now()) {
       return;
     }
     if (m.k === 'lobby' && i === 0 && phase === 'final') { lobby(); return; }
+    if (m.k === 'dbg' && debugRoom && i === 0) {
+      if (m.op === 'holdResults') resultHold = !!m.on;
+      if (m.op === 'final' && match) {
+        score = { A: m.a ?? 5, B: m.b ?? 3 };
+        for (const p of match.players) { const t = stats[p.seat]; t.steal += p.seat % 3; t.bust += (p.seat + 1) % 3; t.hit += p.seat % 4; t.extract += p.seat === 0 ? 2 : 0; t.revive += p.seat === 1 ? 1 : 0; }
+        rounds.push({ ...(match.result || { stolen: 3, extracted: 1, points: 5, stealTimes: [] }), round: roundIndex, suddenDeath: false, stealerTeam: 'A' });
+        finalize();
+      }
+      const l = lineup.find((x) => x.slot === 0);
+      if (l && phase === 'play') debugOp(match, l.seat, m);
+      return;
+    }
     if (m.k === 'pick' && phase === 'play' && Number.isInteger(m.vault)) {
       const l = lineup.find((x) => x.slot === i);
       if (l) { pickVault(match, l.seat, m.vault); }

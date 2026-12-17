@@ -149,13 +149,16 @@ kbd { font-family: var(--hud); font-size: 0.78em; padding: 1px 6px; border-radiu
 .finalHead small { font-family: var(--hud); letter-spacing: 0.3em; text-transform: uppercase; color: var(--gold); }
 .finalHead h1 { margin: 4px 0 0; font-family: var(--display); font-weight: 800; font-size: clamp(40px, 6vw, 70px); letter-spacing: 0.06em; text-transform: uppercase; text-shadow: 0 0 40px currentColor; }
 .mvps { position: relative; width: 100%; flex: 1; }
-.mvp { position: absolute; bottom: 8px; width: 230px; transform: translateX(-50%); padding: 14px 16px; }
+.mvp { position: absolute; bottom: 4%; width: 220px; transform: translateX(-50%); padding: 14px 16px; }
 .mvp small { font-family: var(--hud); letter-spacing: 0.2em; text-transform: uppercase; }
 .mvp.teamA { border-top: 3px solid var(--teamA); } .mvp.teamB { border-top: 3px solid var(--teamB); }
 .mvp h3 { margin: 4px 0 8px; color: var(--ink); font-family: var(--display); }
 .mvp ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .mvp li { display: flex; justify-content: space-between; color: var(--mute); font-size: 14px; } .mvp li b { color: var(--gold2); font-family: var(--hud); font-size: 18px; }
-.statTable { width: min(760px, 96vw); padding: 14px 18px; }
+.statTable { width: min(760px, 96vw); padding: 10px 18px 14px; }
+.statTable table { display: none; }
+.statTable.open table { display: table; }
+.statToggle { display: block; margin: 0 auto 4px; }
 .statTable table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .statTable th { font-family: var(--hud); letter-spacing: 0.1em; text-transform: uppercase; color: var(--mute); font-weight: 500; text-align: right; padding: 4px 6px; }
 .statTable td { text-align: right; padding: 5px 6px; border-top: 1px solid rgba(255, 255, 255, 0.05); color: #e6d9ca; }

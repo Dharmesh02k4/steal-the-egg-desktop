@@ -50,11 +50,11 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   c = mix(c, gooC, goo * uStuck * .92);
   // Zone borders: thin pulsing red outside zones, calm teal inside.
   vec2 e = abs(uv - .5) * 2.;
-  float band = smoothstep(.9, 1., max(e.x, e.y));
+  float band = smoothstep(.955, 1., max(e.x, e.y));
   float stripes = uCB > .5 ? step(.5, fract((uv.x + uv.y) * 40.)) : 1.;
   float chev = uCB > .5 ? step(.5, fract(abs(uv.x - .5) * 30. + uv.y * 30.)) : 1.;
-  c = mix(c, vec3(1., .12, .08), band * uRed * (.45 + .3 * sin(uTime * 4.)) * chev);
-  c = mix(c, vec3(.2, 1., .82), band * uGreen * .45 * stripes);
+  c = mix(c, vec3(1., .12, .08), band * uRed * (.32 + .22 * sin(uTime * 4.)) * chev);
+  c = mix(c, vec3(.2, 1., .82), band * uGreen * .4 * stripes);
   c += vec3(1., .5, .3) * uFlash * (1. - r);
   c = mix(c, c * vec3(1.12, .9, .82), uEruption * .35);
   outputColor = vec4(c, inputColor.a);

@@ -94,7 +94,14 @@ export function mountGame() {
     if (st.overlay) { actions.overlay(st.overlay === 'settings' || st.overlay === 'how' ? (mode === 'match' ? 'pause' : null) : null); return; }
     if (mode === 'match') actions.overlay('pause');
   }
-  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && mode === 'match' && !store.get().overlay && !touch && S?.view && !finalShown) actions.overlay('pause'); });
+  // Only an unexpected unlock (the player pressed Esc) opens the match menu.
+  let quietUnlock = false;
+  const unlock = () => { if (document.pointerLockElement) { quietUnlock = true; input.unlock(); } };
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement) return;
+    if (quietUnlock) { quietUnlock = false; return; }
+    if (mode === 'match' && !store.get().overlay && !touch && S?.view && !finalShown && !cine) actions.overlay('pause');
+  });
 
   // ---- minimap background: real top-down render of the arena ----
   function captureMap() {
@@ -129,12 +136,12 @@ export function mountGame() {
     PL.ensure(menuLineup, [0, 1, 0, 1], 0, { heroHigh: true });
     R.setDof(true, new THREE.Vector3(0.5, A.altar.y + 1.25, 1.6), 1.2);
     store.set({ screen: 'menu', lobby: null, preround: null, results: null, final: null, cinematic: false, hudMode: 'none' });
-    input.enabled = false; input.unlock();
+    input.enabled = false; unlock();
   }
   function setLobbyScene() {
     mode = 'lobby'; finalShown = false;
     store.set({ screen: 'lobby', preround: null, results: null, final: null, cinematic: false, hudMode: 'none', overlay: null });
-    input.enabled = false; input.unlock();
+    input.enabled = false; unlock();
     R.setDof(true, new THREE.Vector3(0, A.altar.y + 1.1, 0.6), 4);
   }
 
@@ -229,6 +236,7 @@ export function mountGame() {
     const f = M.frames[S.me];
     if (f) store.set((s) => (s.hudMode === ['stealer', 'protector', 'hunter'][f.role] ? {} : { hudMode: ['stealer', 'protector', 'hunter'][f.role] }));
     handleEvents(M.events, M);
+    if (M.phase !== PHASE.PRE && store.get().preround) store.set({ preround: null });
     if (M.phase !== lastPhase) onPhase(M.phase, lastPhase, M);
     lastPhase = M.phase;
     // Round results overlay.
@@ -269,10 +277,10 @@ export function mountGame() {
     audio.play('eruption'); audio.say('Eruption!');
     hud.announce('ERUPTION!', 'The Protectors become Hunters', 3.5);
     cam.addShake(1.2);
-    input.unlock();
+    unlock();
   }
   function updateCinematic(dt) {
-    const t = (performance.now() - cine.t0) / 1000, L = CONFIG.match.eruptionSec;
+    const t = window.__egg?.cineT ?? (performance.now() - cine.t0) / 1000, L = CONFIG.match.eruptionSec;
     eruption = Math.min(1, t / 3);
     skyUniforms.uEruption.value = eruption; worldUniforms.uLavaGlow.value = 1 + eruption * 0.8; worldUniforms.uAsh.value = eruption;
     if (t > 2.4 && !cine.env) { cine.env = true; envRT = skyEnvironment(R.renderer, envRT); scene.environment = envRT.texture; }
@@ -431,7 +439,7 @@ export function mountGame() {
   // ---------------- final results + MVP staging ----------------
   function showFinal(m) {
     if (finalShown) return;
-    finalShown = true; mode = 'final'; input.enabled = false; input.unlock(); cine = null;
+    finalShown = true; mode = 'final'; input.enabled = false; unlock(); cine = null;
     const f = m.final, L = m.lineup, M = C.mvp;
     const scoreOf = (s) => s.steal * M.steal + s.extract * M.extract + s.bust * M.bust + s.down * M.down + s.execute * M.execute + s.secure * M.secure + s.revive * M.revive + s.hit * M.hit + s.damage * M.damage;
     const mvps = ['A', 'B'].map((t) => {
@@ -444,8 +452,8 @@ export function mountGame() {
     finalStage = { mvps, winner: f.winner, lineup: L };
     const rows = f.stats.map((s) => ({ ...s, name: L[s.seat]?.name, team: L[s.seat]?.team, me: s.seat === S?.me }));
     PL.ensure(L.map((l) => ({ look: l.look, team: l.team, name: l.name })), L.map(() => 0), -1, {});
-    store.set({ final: { winner: f.winner, score: f.score, mvps, rows }, results: null, screen: 'match', hudMode: 'none', overlay: null });
-    R.setDof(true, new THREE.Vector3(0, A.altar.y + 1.1, 0.8), 3);
+    store.set({ final: { winner: f.winner, score: f.score, mvps, rows }, results: null, screen: 'final', hudMode: 'none', overlay: null, preround: null, cinematic: false });
+    R.setDof(true, new THREE.Vector3(0, A.altar.y + 1.1, 2.2), 1.6);
     audio.play('extract');
     audio.say(f.winner ? `${TEAM_NAME[f.winner]} win!` : 'Draw!');
   }
@@ -464,7 +472,7 @@ export function mountGame() {
     else if (mode === 'final') views = finalFrame(dt);
     else if (mode === 'match' && S?.view) views = matchFrame(dt);
     updateFx(F, mode === 'match' ? fxView() : null, dt, fxOpts);
-    if (views) PL.update(views, { t: time, dt, me: mode === 'match' ? S?.me : -1, myTeam: mode === 'match' ? teamOf(S?.me) : null, camera, eruption: 1, emotes, phase: S?.view?.phase, menu: mode !== 'match', aiming, noTags: mode !== 'match' || !!cine, hidden: (i) => mode === 'menu' && i >= menuLineup.length });
+    if (views) PL.update(views, { fx: F, t: time, dt, me: mode === 'match' ? S?.me : -1, myTeam: mode === 'match' ? teamOf(S?.me) : null, camera, eruption: 1, emotes, phase: S?.view?.phase, menu: mode !== 'match', aiming, noTags: mode !== 'match' || !!cine, hidden: (i) => mode === 'menu' && i >= menuLineup.length });
     F.ambient(camera.position, dt, mode === 'match' ? eruption : 0.15);
     F.braziers(W.braziers, dt);
     updateWorld(W, time, S?.view?.lava ?? CONFIG.arena.lava);
@@ -505,18 +513,18 @@ export function mountGame() {
   function finalFrame() {
     const st = finalStage; if (!st) return null;
     if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
-    camera.position.set(0, A.altar.y + 2.0, 7.2); camera.lookAt(0, A.altar.y + 1.1, 0);
+    camera.position.set(0, A.altar.y + 1.55, 6.4); camera.lookAt(0, A.altar.y + 1.25, 0.8);
     const mv = new Set(st.mvps.map((m) => m.seat));
     const pos = [];
     let k = 0;
     st.lineup.forEach((l, i) => {
-      const isMvp = mv.has(i), x = isMvp ? (l.team === 'A' ? -1.6 : 1.6) : ((k++ - 2.5) * 1.3) * 1.1;
-      const z = isMvp ? 1.6 : -1.6;
+      const isMvp = mv.has(i), x = isMvp ? (l.team === 'A' ? -1.25 : 1.25) : ((k++ - 2.5) * 1.15);
+      const z = isMvp ? 2.2 : -0.9;
       emotes[i] = st.winner === l.team ? 'win' : st.winner ? 'lose' : null;
       pos.push({ x, y: A.altar.y, z, facing: 0, vx: 0, vz: 0, vy: 0, grounded: true, life: 0, role: 0, weapon: 0, act: 0, egg: -1, yaw: 0, pitch: 0, flags: 1 });
     });
     // Place MVP cards under their characters.
-    const cards = st.mvps.map((m) => { const p = pos[m.seat], v = new THREE.Vector3(p.x, p.y - 0.1, p.z).project(camera); return (v.x * 0.5 + 0.5) * innerWidth; });
+    const cards = st.mvps.map((m) => { const p = pos[m.seat], v = new THREE.Vector3(p.x + (p.x < 0 ? -0.9 : 0.9), p.y, p.z).project(camera); return (v.x * 0.5 + 0.5) * innerWidth; });
     if (cards.some((x, i) => Math.abs(x - st.mvps[i].x) > 2)) { st.mvps.forEach((m, i) => { m.x = cards[i]; }); store.set((s) => ({ final: s.final ? { ...s.final, mvps: st.mvps.map((m) => ({ ...m })) } : null })); }
     return pos;
   }
@@ -548,7 +556,10 @@ export function mountGame() {
     // Camera: cinematic, spectating, pre-round overview or shoulder.
     const dead = f.life === LIFE.RESPAWNING || f.life === LIFE.ELIMINATED || f.life === LIFE.ESCAPED;
     if (cine) updateCinematic(dt);
-    else if (M.phase === PHASE.PRE) {
+    else if (S.phase === 'result') {
+      const t = time * 0.05;
+      camera.position.lerp(new THREE.Vector3(Math.sin(t) * 24, 16, Math.cos(t) * 24), 1 - Math.exp(-dt * 1.5)); camera.lookAt(0, A.altar.y, 0);
+    } else if (M.phase === PHASE.PRE) {
       const t = time * 0.08;
       camera.position.lerp(new THREE.Vector3(Math.sin(t) * 62, 58, Math.cos(t) * 62), 1 - Math.exp(-dt * 2)); camera.lookAt(0, 0, 0);
       if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
@@ -627,7 +638,7 @@ export function mountGame() {
     raf = requestAnimationFrame(frame);
   });
   addEventListener('pointerdown', () => audio.unlock(), { once: true });
-  window.__egg = { R, S: () => S, store, actions, input, cam };
+  window.__egg = { R, S: () => S, store, actions, input, cam, arena: A };
 
   return () => {
     disposed = true; cancelAnimationFrame(raf);

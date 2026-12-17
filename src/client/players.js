@@ -47,6 +47,21 @@ function blobShadow() {
   return m;
 }
 
+// Stuck: glossy goo blob with drips around the feet (06 §4).
+let gooGeo, gooMat;
+function gooBlob() {
+  if (!gooGeo) {
+    const g = new THREE.SphereGeometry(0.62, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x);
+      const k = 1 + 0.18 * Math.sin(a * 5) + 0.1 * Math.sin(a * 11 + 1);
+      p.setXYZ(i, x * k, y * (0.55 + 0.25 * Math.sin(a * 3)), z * k);
+    }
+    g.computeVertexNormals(); gooGeo = g;
+    gooMat = new THREE.MeshPhysicalMaterial({ color: 0xffc81a, roughness: 0.08, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, emissive: 0x3a2400, transparent: true, opacity: 0.93 });
+  }
+  const m = new THREE.Mesh(gooGeo, gooMat); m.visible = false; m.renderOrder = 3; return m;
+}
 export function createPlayers(R, labelsEl) {
   const scene = R.scene, list = [], cache = new Map();
   const P = { list, high: true };
@@ -57,7 +72,7 @@ export function createPlayers(R, labelsEl) {
       const high = opts.allHigh || (opts.heroHigh && i === 0) || (i === meSeat && P.high);
       const key = keyOf(l.look, l.team, roleKind, high);
       let e = list[i];
-      if (!e) { e = list[i] = { seat: i, tag: null, rig: null, key: '', gunKind: -1, shadow: blobShadow(), anim: {} }; scene.add(e.shadow); }
+      if (!e) { e = list[i] = { seat: i, tag: null, rig: null, key: '', gunKind: -1, shadow: blobShadow(), goo: gooBlob(), anim: {} }; scene.add(e.shadow, e.goo); }
       e.name = l.name; e.team = l.team; e.bot = l.bot; e.role = role;
       if (e.key !== key) {
         if (e.rig) { e.rig.mesh.removeFromParent(); cache.set(e.key, e.rig); }
@@ -68,10 +83,10 @@ export function createPlayers(R, labelsEl) {
       }
       if (!e.tag && labelsEl) { e.tag = document.createElement('div'); e.tag.className = 'nametag'; labelsEl.appendChild(e.tag); }
     });
-    while (list.length > lineup.length) { const e = list.pop(); e.rig.mesh.removeFromParent(); e.shadow.removeFromParent(); e.tag?.remove(); }
+    while (list.length > lineup.length) { const e = list.pop(); e.rig.mesh.removeFromParent(); e.shadow.removeFromParent(); e.goo.removeFromParent(); e.tag?.remove(); }
   };
   P.clear = () => {
-    for (const e of list) { e.rig.mesh.removeFromParent(); e.shadow.removeFromParent(); e.tag?.remove(); cache.set(e.key, e.rig); }
+    for (const e of list) { e.rig.mesh.removeFromParent(); e.shadow.removeFromParent(); e.goo.removeFromParent(); e.tag?.remove(); cache.set(e.key, e.rig); }
     list.length = 0;
     if (cache.size > 24) { for (const [k, r] of cache) { disposeRig(r); cache.delete(k); if (cache.size <= 12) break; } }
   };
@@ -104,7 +119,7 @@ export function createPlayers(R, labelsEl) {
       if (!v || !r) return;
       const hidden = v.life === LIFE.RESPAWNING || v.life === LIFE.ELIMINATED || v.life === LIFE.ESCAPED || o.hidden?.(i);
       r.mesh.visible = !hidden; e.shadow.visible = !hidden;
-      if (hidden) { if (e.tag) e.tag.style.display = 'none'; return; }
+      if (hidden) { e.goo.visible = false; if (e.tag) e.tag.style.display = 'none'; return; }
       r.mesh.position.set(v.x, v.y, v.z);
       r.mesh.rotation.y = v.facing;
       const a = e.anim;
@@ -120,7 +135,7 @@ export function createPlayers(R, labelsEl) {
       pose(r, {
         speed, air: v.grounded ? 0 : 1, sprint: v.sprint, dash: v.dash, mantle: v.mantle ? 0.5 : 0, carry: v.egg >= 0,
         aiming, aimPitch: v.pitch, aimYaw: Math.abs(rel) < 1.6 ? rel : 0, act: v.act === 2 ? 0 : v.act, actAge: a.actAge,
-        stuck: v.stuck, blind: v.blind, crawl: v.life === LIFE.DOWNED, crawlSpeed: speed, interact: v.inter > 0, slam: v.slam && !v.grounded,
+        stuck: v.stuck, blind: v.blind, crawl: v.life === LIFE.DOWNED, limp: v.role === ROLE.STEALER && o.phase === 4 && v.hp < 35 && v.life === LIFE.ALIVE, crawlSpeed: speed, interact: v.inter > 0, slam: v.slam && !v.grounded,
         emote: o.emotes?.[i], seed: i, gun: !!e.gun, menu: o.menu,
       }, o.t, o.dt);
       void air;
@@ -130,9 +145,20 @@ export function createPlayers(R, labelsEl) {
       u.uEmber.value += ((isHunter ? 1 : 0) * (o.eruption ?? 1) - u.uEmber.value) * Math.min(1, o.dt * 3);
       u.uFlash.value = Math.max(0, u.uFlash.value - o.dt * 4);
       const mate = e.team === o.myTeam && i !== o.me;
+      // Stuck goo at the feet, smoke wisps when blinded, shiny outline while immune.
+      e.goo.visible = !!v.stuck;
+      if (v.stuck) { e.goo.position.set(v.x, (v.ground ?? v.y) + 0.02, v.z); const w = 1 + Math.sin(o.t * 6 + i) * 0.04; e.goo.scale.set(w, 1 + Math.sin(o.t * 4) * 0.06, w); }
+      if (v.blind && o.fx && Math.random() < o.dt * 14) o.fx.smoke.spawn(v.x + (Math.random() - .5) * .5, v.y + 1.75 + Math.random() * .3, v.z + (Math.random() - .5) * .5, (Math.random() - .5) * .4, .25, (Math.random() - .5) * .4, 1.1, .35, .62, .63, .66, .7, { grow: .5 });
+      const immune = (v.immGlue || v.immBlind) && !v.stuck && !v.blind;
+      // Immune: shiny silver rim on the visible body.
+      if (immune) r.material.userData.uniforms.uRim.value.setRGB(1.1 + 0.4 * Math.sin(o.t * 10), 1.1 + 0.4 * Math.sin(o.t * 10), 1.25);
+      else r.material.userData.uniforms.uRim.value.setHex(TEAM_COLORS[e.team]).multiplyScalar(0.55);
       const xray = (v.reveal && e.team !== o.myTeam) || (mate && (v.life === LIFE.DOWNED || v.egg >= 0));
       r.xray.visible = !!xray;
-      if (xray) { r.xray.material.uniforms.uColor.value.setHex(v.reveal && e.team !== o.myTeam ? 0xffc23a : v.life === LIFE.DOWNED ? 0xff4040 : TEAM_COLORS[e.team]); }
+      if (xray) {
+        r.xray.material.uniforms.uColor.value.setHex(v.reveal && e.team !== o.myTeam ? 0xffc23a : v.life === LIFE.DOWNED ? 0xff4040 : TEAM_COLORS[e.team]);
+        r.xray.material.uniforms.uAlpha.value = 0.75;
+      }
       e.shadow.position.set(v.x, (v.ground ?? v.y) + 0.03, v.z);
       e.shadow.material.opacity = v.grounded ? 1 : 0.4;
       // Name tag.

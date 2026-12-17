@@ -388,7 +388,8 @@ float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f);
 export function xrayMaterial(color) {
   return new T.ShaderMaterial({
     uniforms: { uColor: { value: new C(color) }, uAlpha: { value: 0.6 } },
-    transparent: true, depthTest: false, depthWrite: false,
+    // Drawn only where the character is hidden behind something (through walls).
+    transparent: true, depthTest: true, depthFunc: T.GreaterDepth, depthWrite: false,
     vertexShader: `#include <common>
 #include <skinning_pars_vertex>
 varying vec3 vN; varying vec3 vV;
@@ -462,7 +463,8 @@ export function pose(r, s, t, dt) {
   const swing = act === 1 || act === 4 ? Math.sin(k * PI) : 0;
   const stuckWiggle = r.stuck * sin(t * 9.5), crawl = r.crawl;
 
-  let hip = .808 - .044 * A - .04 * fast * A - .029 * cos(phase * 2 - 1.6) * A - .269 * B - .11 * land - .07 * air + .003 * breathe + .042 * win * sin(t * 9) - .06 * r.stuck - .05 * lose;
+  const limp = s.limp ? 1 : 0;
+  let hip = .808 - .044 * A - limp * .05 * Math.max(0, Math.sin(phase)) * A - .04 * fast * A - .029 * cos(phase * 2 - 1.6) * A - .269 * B - .11 * land - .07 * air + .003 * breathe + .042 * win * sin(t * 9) - .06 * r.stuck - .05 * lose;
   hip = mix(hip, .2, crawl);
   base.position.y = hip; base.position.x = .015 * sin(phase) * A;
   const turnBank = clamp((s.turnRate || 0) * speed * .02, -.16, .16);
@@ -486,7 +488,7 @@ export function pose(r, s, t, dt) {
     // Legs: v1 two-bone gait (planted feet, stride from speed).
     const cycle = (r.phase + i * .5) % 1, contact = mix(.41, .265, fast), sw = clamp((cycle - contact) / (1 - contact)), lift = sin(sw * PI);
     const forward = cycle < contact ? 1 - 2 * cycle / contact : -cos(sw * PI);
-    let dz = forward * A * stride * contact * .5 + (1 - A) * (side * (s.menu ? .1 : .035)) - .033 * B;
+    let dz = forward * A * stride * contact * .5 * (limp && i === 0 ? .55 : 1) + (1 - A) * (side * (s.menu ? .1 : .035)) - .033 * B;
     let rise = A * (.107 + .163 * fast) * lift * (1 + .36 * cos(PI * sw));
     dz = mix(dz, side * .225, air); rise = mix(rise, side > 0 ? .213 : .115, air);
     if (r.stuck > .01) { dz = mix(dz, side * .12, r.stuck); rise = mix(rise, max(0, sin(t * 9.5 + i * PI)) * .05, r.stuck); }

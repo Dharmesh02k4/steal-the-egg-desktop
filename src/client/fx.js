@@ -161,11 +161,13 @@ export function createFx(R, quality) {
     vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP; void main(){ vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `uniform float uTime, uWarn, uOpen; uniform vec3 uColor; varying vec3 vN; varying vec3 vV; varying vec3 vP;
 void main(){ float f = pow(1. - abs(dot(normalize(vN), normalize(vV))), 2.2);
-  float hex = step(.92, fract(atan(vP.z, vP.x) * 7.6 + vP.y * .6)) + step(.94, fract(vP.y * 1.5 - uTime * .3));
+  vec2 g = vec2(atan(vP.z, vP.x) * 4.0, vP.y * 2.2);
+  vec2 cell = abs(fract(g + vec2(.5 * floor(g.y), 0.)) - .5);
+  float hex = smoothstep(.46, .5, max(cell.x * 1.15, cell.y)) * .35 + smoothstep(.97, 1., fract(vP.y * .7 - uTime * .25)) * .6;
   float base = smoothstep(1.2, 0., vP.y) * .5;
   float flick = uWarn > .5 ? .55 + .45 * step(.5, fract(uTime * 3.)) : 1.;
   vec3 c = mix(uColor, vec3(1., .3, .2), uWarn * .6);
-  gl_FragColor = vec4(c * (f * .9 + hex * .12 + base) * flick * uOpen, 1.); }`,
+  gl_FragColor = vec4(c * (f * .7 + hex * .18 + base) * flick * uOpen * .8, 1.); }`,
   });
   const domeGeo = new THREE.SphereGeometry(1, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2);
   const ringGeo = new THREE.RingGeometry(0.97, 1, 96); ringGeo.rotateX(-Math.PI / 2);
@@ -306,7 +308,7 @@ export function updateFx(F, M, dt, opts) {
   // Zones.
   F.zones.forEach((Z, i) => {
     const z = M.zones[i];
-    const open = z && (z.state === 1 || z.state === 2);
+    const open = z && (z.state === 1 || z.state === 2 || (i === 0 && M.phase === 3));
     Z.open += ((open ? 1 : 0) - Z.open) * Math.min(1, dt * 2.5);
     Z.g.visible = Z.open > 0.01;
     if (!z) return;

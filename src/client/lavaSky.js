@@ -40,19 +40,20 @@ void main(){
   vec2 p = vWP.xz;
   vec2 flow = vec2(uTime * .035, uTime * .02);
   vec2 warp = vec2(fbm(p * .045 + flow), fbm(p * .045 - flow.yx + 4.3));
-  vec2 q = p * .11 + warp * 3.2 + flow * 4.;
-  vec2 v = vor(q);
+  vec2 q = p * .19 + warp * 2.6 + flow * 5.;
+  vec2 v = vor(q), v2 = vor(q * 2.3 + 7.1);
   float heat = fbm(p * .08 + warp * 2. - flow * 6.);
-  // Cooled crust plates drift on the flow; bright lava shows in the cracks and hot rivers.
-  float plates = smoothstep(.02, .11, v.y);
-  float river = smoothstep(.62, .78, fbm(p * .03 + warp * 1.5 + flow * 2.));
-  float crust = clamp(plates * (1. - river * .85) * smoothstep(.25, .45, fbm(q * 1.3 + 2.) + .2), 0., 1.);
+  // Cooled crust plates drift on the flow; bright lava shows in thin cracks and hot rivers.
+  float crack = 1. - smoothstep(.0, .06 + .05 * heat, v.y);
+  float fine = (1. - smoothstep(.0, .035, v2.y)) * .5;
+  float river = smoothstep(.6, .8, fbm(p * .028 + warp * 1.4 + flow * 2.));
+  float hotMask = clamp(max(max(crack, fine * (1. - crack)), river), 0., 1.);
   float pulse = .85 + .15 * sin(uTime * 1.3 + heat * 8.);
-  vec3 hot = mix(vec3(2.2, .38, .04), vec3(5.0, 1.7, .32), smoothstep(.5, .9, heat)) * pulse * uLavaGlow;
-  vec3 cool = mix(vec3(.022, .012, .01), vec3(.16, .04, .015), smoothstep(.3, .8, heat) * .7);
-  float edgeGlow = (1. - smoothstep(.0, .25, v.y)) * plates;
-  vec3 col = mix(hot, cool, crust * .97);
-  col += vec3(1.4, .25, .02) * edgeGlow * .35 * uLavaGlow;
+  vec3 hot = mix(vec3(2.4, .42, .04), vec3(5.2, 1.8, .34), smoothstep(.5, .9, heat) * (.4 + .6 * crack)) * pulse * uLavaGlow;
+  float shade = fbm(q * 2.1 + 3.);
+  vec3 cool = mix(vec3(.016, .009, .008), vec3(.07, .03, .018), shade);
+  cool += vec3(.35, .05, .01) * pow(1. - smoothstep(.0, .22, v.y), 2.) * uLavaGlow * .5;
+  vec3 col = mix(cool, hot, hotMask);
   gl_FragColor = vec4(col, 1.);
   #include <fog_fragment>
 }`,

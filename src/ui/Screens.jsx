@@ -170,6 +170,7 @@ export function RoundResults() {
 
 export function MatchResults() {
   const f = useStore((s) => s.final), net = useStore((s) => s.net);
+  const [all, setAll] = useState(false);
   if (!f) return null;
   const title = f.winner ? `${TEAM_NAME[f.winner]} win` : 'Draw';
   return (
@@ -184,7 +185,8 @@ export function MatchResults() {
           </div>
         ))}
       </div>
-      <div className="panel statTable">
+      <div className={'panel statTable' + (all ? ' open' : '')}>
+        <button className="link statToggle" onClick={() => setAll(!all)}>{all ? 'Hide full stats' : 'Show full stats'}</button>
         <table><thead><tr><th>Player</th><th>Steals</th><th>Extracts</th><th>Busts</th><th>Downs</th><th>Revives</th><th>Hits</th></tr></thead>
           <tbody>{f.rows.map((r) => <tr key={r.seat} className={'team' + r.team + (r.me ? ' self' : '')}><td>{r.name}</td><td>{r.steal}</td><td>{r.extract}</td><td>{r.bust}</td><td>{r.down}</td><td>{r.revive}</td><td>{r.hit}</td></tr>)}</tbody></table>
         <div className="row">{net?.slot === 0 || net?.mode === 'solo' ? <button className="btn primary" onClick={click(() => actions.backToRoom())}>{net?.mode === 'solo' ? 'Play again' : 'Back to room'}</button> : <span className="fine">Waiting for the host…</span>}

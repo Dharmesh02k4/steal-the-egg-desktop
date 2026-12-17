@@ -16,7 +16,7 @@ export function openSession({ mode, code, name, look, create, onMessage, onStatu
     pred: { mv: newMover(), prev: newMover(), pending: [], seq: 0, acc: 0, err: { x: 0, y: 0, z: 0 }, sendBuf: [], ready: false },
     lost: false, started: false,
   };
-  const start = { code: S.code, create: !!create, name, look, solo: mode === 'solo' };
+  const start = { code: S.code, create: !!create, name, look, solo: mode === 'solo', debug: mode === 'solo' && /[?&]debug=1/.test(location.search) };
   const handle = (m) => {
     if (m.k === 'welcome') { S.slot = m.seat; S.lost = false; }
     else if (m.k === 'pong') S.latency = clamp(Date.now() - m.t, 0, 9999);

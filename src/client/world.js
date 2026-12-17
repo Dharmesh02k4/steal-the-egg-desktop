@@ -127,16 +127,16 @@ function chipBox(w, h, d, seed, chip = 0.06, segs = [6, 2, 6]) {
 export function buildWorld(R, tex) {
   const A = arena(), root = new THREE.Group(), B = new Buckets();
   const mats = {
-    rock: surfaceMaterial(tex, { kind: 'rock', scale: 0.22, ash: 0.55 }),
+    rock: surfaceMaterial(tex, { kind: 'rock', scale: 0.22, ash: 0.32 }),
     darkRock: surfaceMaterial(tex, { kind: 'rock', scale: 0.12, ash: 0.15, tint: 0x9a8f88 }),
-    brick: surfaceMaterial(tex, { kind: 'brick', space: 'local', scale: 0.42, ash: 0.35, cracks: 0.4, tint: 0xd9cfc4 }),
-    paving: surfaceMaterial(tex, { kind: 'brick', space: 'local', scale: 0.28, ash: 0.25, cracks: 0.2, tint: 0xb9aea4 }),
+    brick: surfaceMaterial(tex, { kind: 'brick', space: 'local', scale: 0.3, ash: 0.3, cracks: 0.4, tint: 0x8c8178 }),
+    paving: surfaceMaterial(tex, { kind: 'brick', space: 'local', scale: 0.2, ash: 0.25, cracks: 0.2, tint: 0x948a82 }),
     wood: surfaceMaterial(tex, { kind: 'wood', space: 'local', scale: 0.45, cracks: 0, glow: 0.7, sway: true }),
     crate: surfaceMaterial(tex, { kind: 'wood', space: 'local', scale: 0.55, cracks: 0, glow: 0.8 }),
     metal: new THREE.MeshStandardMaterial({ color: 0x2b2826, roughness: 0.45, metalness: 1 }),
     gold: new THREE.MeshStandardMaterial({ color: 0xb9893a, roughness: 0.3, metalness: 1, emissive: 0x2a1200 }),
     rope: surfaceMaterial(tex, { kind: 'wood', space: 'local', scale: 3, cracks: 0, glow: 0.5, tint: 0xc8a878, sway: true }),
-    glow: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: new THREE.Color(3.2, 1.6, 0.4), roughness: 1 }),
+    glow: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: new THREE.Color(2.0, 0.85, 0.22), roughness: 1 }),
   };
   mats.metal.envMapIntensity = 0.6;
   const rand = mulberry(5);
@@ -333,8 +333,8 @@ export function buildWorld(R, tex) {
   const islands = A.solids.filter((s) => s.kind === 'island');
   while (n < 360) {
     const s = islands[(rand() * islands.length) | 0], a = rand() * Math.PI * 2, rr = s.r * (0.82 + rand() * 0.17);
-    const x = s.x + Math.cos(a) * rr, z = s.z + Math.sin(a) * rr, k = 0.06 + rand() * 0.22;
-    pos.set(x, s.top + k * 0.2, z); q.setFromEuler(new THREE.Euler(rand() * 3, rand() * 3, rand() * 3)); sc.set(k * (1 + rand()), k * 0.6, k);
+    const x = s.x + Math.cos(a) * rr, z = s.z + Math.sin(a) * rr, k = 0.04 + rand() * rand() * 0.16;
+    pos.set(x, s.top + k * 0.1, z); q.setFromEuler(new THREE.Euler(rand() * 0.6, rand() * 3, rand() * 0.6)); sc.set(k * (1 + rand()), k * 0.45, k * (0.8 + rand() * 0.5));
     m4.compose(pos, q, sc); pebbles.setMatrixAt(n++, m4);
   }
   pebbles.castShadow = true; pebbles.receiveShadow = true;
