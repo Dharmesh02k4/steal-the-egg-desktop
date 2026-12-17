@@ -20,7 +20,7 @@ export const actions = {};
 
 const read = (k, def) => { try { return { ...def, ...JSON.parse(localStorage.getItem('egg3d.' + k)) }; } catch { return { ...def }; } };
 export const save = (k, v) => { try { localStorage.setItem('egg3d.' + k, JSON.stringify(v)); } catch { /* storage unavailable */ } };
-export const DEFAULT_PREFS = { quality: '', colorblind: false, shake: true, sens: 1, invert: false, sound: 1, master: 80, music: 35, fx: 80, voice: true, voiceVol: 90, fps: false, name: '' };
+export const DEFAULT_PREFS = { quality: '', adaptive: true, colorblind: false, shake: true, sens: 1, invert: false, sound: 1, master: 80, music: 35, fx: 80, voice: true, voiceVol: 90, fps: false, name: '' };
 export const DEFAULT_LOOK = { gender: 0, cut: 0, skin: 0, hair: 0, glasses: 1, top: 0, beard: 0 };
 export function loadPrefs() { return read('prefs2', DEFAULT_PREFS); }
 export function loadLook() { return read('hero', DEFAULT_LOOK); }

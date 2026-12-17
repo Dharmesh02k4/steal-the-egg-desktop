@@ -1,5 +1,5 @@
 import React from 'react';
-import { useStore } from './store.js';
+import { actions, useStore } from './store.js';
 
 // Static HUD structure; the engine updates values imperatively every frame (no React churn).
 const Ring = ({ id, r = 26, w = 4 }) => (
@@ -74,6 +74,7 @@ export function Hud() {
           <button className="tb slam" data-btn="SLAM">SLAM</button>
           <button className="tb claw" data-btn="CLAW">CLAW</button>
           <div className="wheel"><button className="tb w" data-btn="AIM" data-weapon="0">1</button><button className="tb w" data-btn="AIM" data-weapon="1">2</button><button className="tb w" data-btn="AIM" data-weapon="2">3</button></div>
+          <button className="tb matchMenu" aria-label="Match menu" onClick={() => actions.overlay('pause')}>Ⅱ</button>
           <button className="tb menuBtn" data-btn="PING" aria-label="Ping">◎</button>
         </div>
       )}

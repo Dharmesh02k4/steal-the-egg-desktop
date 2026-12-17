@@ -342,3 +342,57 @@ kbd { font-family: var(--hud); font-size: 0.78em; padding: 1px 6px; border-radiu
   .menuCol { top: auto; bottom: 4vh; transform: none; }
   .logo h1 { font-size: 48px; }
 }
+
+/* Keep controls readable without compositing a separate blur for each touch target. */
+#game[data-quality="low"] ~ .hud :is(.tb, .kslot, .scoreChip, .panel) { backdrop-filter: none; }
+.menuScreen { background: linear-gradient(90deg, #0c0b19f7, #120f21af 31%, transparent 60%); }
+.menuScreen .tagline, .menuScreen .link { color: #e4d8ca; }
+.menuScreen .btn:not(.primary) { background-color: #171122aa; }
+.menuScreen .btn:not(.primary):hover { background-color: #372639cc; }
+.menuCol { max-height: 100dvh; overflow-y: auto; touch-action: pan-y; scrollbar-width: none; }
+@media (pointer: coarse) {
+  .hud :is(.tb, .kslot, .scoreChip, .panel) { backdrop-filter: none; }
+  .kslot kbd { display: none; }
+  .dialog, .side { touch-action: pan-y; }
+}
+@media (max-height: 610px) and (orientation: landscape) {
+  .menuCol { top: 50%; bottom: auto; transform: translateY(-50%); left: max(env(safe-area-inset-left), 4vw); width: min(41vw, 360px); gap: clamp(5px, 1.6vh, 10px); padding: 10px 0; }
+  .menuCol .logo { margin: 0; }
+  .logo h1 { font-size: min(4.1vw, 9vh); white-space: nowrap; }
+  .logo h1 span { display: inline-block; vertical-align: middle; letter-spacing: .05em; margin: 0 .42em; font-size: .44em; }
+  .logoSmall { font-size: 11px; }
+  .logoRule, .menuFoot { display: none; }
+  .menuCol .tagline { font-size: 13px; margin: 0 0 5px; }
+  .menuCol .btn.big { padding: 11px 14px; font-size: 17px; border-radius: 10px; gap: 8px; }
+  .menuCol .btn small { font-size: 11px; }
+  .menuMinor { justify-content: space-between; gap: 0; margin: 0; }
+  .menuMinor .link { font-size: 13px; gap: 4px; min-height: 38px; }
+}
+@media (max-width: 770px) and (orientation: landscape) {
+  .menuCol .btn small, .menuMinor .ico { display: none; }
+}
+@media (orientation: portrait) {
+  .menuScreen { background: linear-gradient(180deg, #0a08104d 0%, transparent 27%, #100e21de 66%, #090813); }
+  .menuCol { top: auto; left: 50%; bottom: max(3dvh, env(safe-area-inset-bottom)); transform: translateX(-50%); gap: 9px; width: min(90vw, 420px); text-align: center; }
+  .logoSmall { font-size: 12px; }
+  .logo h1 { font-size: min(9vw, 43px); }
+  .logo h1 span { display: inline-block; margin: 0 .45em; font-size: .4em; vertical-align: middle; letter-spacing: .08em; }
+  .logoRule, .menuFoot { display: none; }
+  .menuMinor { justify-content: space-evenly; gap: 0; margin: 0; }
+  .menuMinor .link { font-size: 14px; }
+  .menuCol .tagline { margin-bottom: 6px; font-size: 14px; }
+  .menuCol .btn.big { padding: 13px; font-size: 19px; }
+}
+@media (orientation: portrait) and (max-height: 740px), (max-height: 330px) {
+  .menuCol .tagline, .menuCol .btn small { display: none; }
+}
+
+.tb.matchMenu { top: max(10px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); width: 42px; height: 42px; font-size: 18px; }
+@media (pointer: coarse) and (orientation: portrait) {
+  .tb.menuBtn { top: 60px; }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  #announce b { font-size: clamp(21px, 3vw, 30px); }
+  #announce small { font-size: 13px; }
+  #killfeed { max-width: 29vw; }
+}

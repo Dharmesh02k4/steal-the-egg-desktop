@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import { CONFIG } from '../shared/game.config.ts';
 import { arena } from '../shared/arena.js';
 import { EGG } from '../shared/protocol.js';
+import { prop } from './collection.js';
 import { worldUniforms } from './materials.js';
 
 const G = CONFIG.arena.ground;
-const V3 = THREE.Vector3;
 
 // ---------------- particles ----------------
 function spriteTexture(kind) {
@@ -93,68 +93,36 @@ void main(){ vec4 t = texture2D(tex, gl_PointCoord); gl_FragColor = vec4(vC.rgb 
     this.n = j;
     const g = this.points.geometry;
     g.setDrawRange(0, j);
-    g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true; g.attributes.size.needsUpdate = true;
+    this.points.visible = j > 0;
+    if (j) for (const attr of Object.values(g.attributes)) {
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, j * attr.itemSize);
+      attr.needsUpdate = true;
+    }
   }
 }
 
 // ---------------- eggs ----------------
-function eggGeometry(h = 0.6) {
-  const pts = [];
-  for (let i = 0; i <= 24; i++) { const t = i / 24, a = t * Math.PI; pts.push(new THREE.Vector2(Math.sin(a) * (0.36 + 0.06 * Math.cos(a)) * h, -Math.cos(a) * 0.5 * h)); }
-  return new THREE.LatheGeometry(pts, 36);
-}
-function eggMaterial() {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffc23a, roughness: 0.28, metalness: 0.35, emissive: 0xff8a10, emissiveIntensity: 1 });
-  m.userData.u = { uTime: worldUniforms.uTime, uPulse: { value: 1 } };
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, m.userData.u);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vO; uniform float uTime; uniform float uPulse;
-float eh(vec3 p){ p = fract(p * .3183 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  float sp = step(.86, eh(floor(vO * 46.)));
-  float sss = pow(saturate(dot(normal, normalize(vViewPosition))), 1.8);
-  float pulse = .75 + .25 * sin(uTime * 3.2);
-  totalEmissiveRadiance = vec3(1.9, .85, .18) * (.35 + .9 * sss) * pulse * uPulse + vec3(3.5, 2.4, .9) * sp * uPulse;
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .86, .45), sp);`);
-  };
-  return m;
-}
-
 export const colorblind = { value: 0 };
 export function createFx(R, quality) {
-  const scene = R.scene, A = arena();
+  const scene = R.scene;
   const add = new Particles(scene, 2600, true, 'spark');
   const smoke = new Particles(scene, 1400, false, 'smoke');
   const F = { add, smoke, eggs: [], proj: new Map(), local: [], clouds: [], puddles: [], zones: [], t: 0, lights: [] };
-  const setScale = (k) => { add.scale = smoke.scale = k; };
-  setScale(quality.particles);
+
 
   // Eggs: four meshes + glow sprites + point lights (High/Ultra).
-  const eggGeo = eggGeometry(0.62), eggMat = eggMaterial();
   const glowTex = spriteTexture('spark');
   for (let i = 0; i < 4; i++) {
-    const m = new THREE.Mesh(eggGeo, eggMat); m.castShadow = true;
+    const m = prop('SunEgg'); m.castShadow = true;
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1.6, 0.9, 0.3), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.55 }));
-    halo.scale.setScalar(2.2); m.add(halo);
-    const light = new THREE.PointLight(0xffa83a, 6, 7, 2); light.castShadow = false; m.add(light);
+    halo.scale.setScalar(1.45); m.add(halo);
+    // Keep the light count stable as eggs disappear to avoid shader rebuilds.
+    const light = new THREE.PointLight(0xffc070, 0, 4, 2);
+    scene.add(light);
     scene.add(m);
     F.eggs.push({ mesh: m, halo, light, state: 0, x: 0, y: 0, z: 0 });
   }
-  // Projectile meshes.
-  const projGeo = new THREE.SphereGeometry(1, 16, 12);
-  const projMats = [
-    new THREE.MeshStandardMaterial({ color: 0xffd21f, emissive: new THREE.Color(0.9, 0.6, 0.0), roughness: 0.15, transparent: true, opacity: 0.92 }),
-    new THREE.MeshStandardMaterial({ color: 0x3a3d44, roughness: 0.5, metalness: 0.7 }),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 1.8, 0.3) }),
-    new THREE.MeshStandardMaterial({ color: 0xe8e2d0, roughness: 0.8 }),
-  ];
-  const projSize = [0.2, 0.13, 0.17, 0.25];
-  function projMesh(type) { const m = new THREE.Mesh(projGeo, projMats[type]); m.scale.setScalar(projSize[type]); scene.add(m); return m; }
-  // Puddle + cloud meshes.
-  const puddleGeo = new THREE.CircleGeometry(1, 28); puddleGeo.rotateX(-Math.PI / 2);
-  const puddleMat = new THREE.MeshStandardMaterial({ color: 0xf2c014, roughness: 0.05, metalness: 0.1, emissive: 0x3a2800, transparent: true, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -2 });
   // Zone domes.
   const domeMat = () => new THREE.ShaderMaterial({
     uniforms: { uTime: worldUniforms.uTime, uWarn: { value: 0 }, uColor: { value: new THREE.Color(0.25, 1, 0.82) }, uOpen: { value: 0 }, uCB: colorblind },
@@ -165,17 +133,18 @@ void main(){ float f = pow(1. - abs(dot(normalize(vN), normalize(vV))), 2.2);
   vec2 g = vec2(atan(vP.z, vP.x) * 4.0, vP.y * 2.2);
   vec2 cell = abs(fract(g + vec2(.5 * floor(g.y), 0.)) - .5);
   float hex = smoothstep(.46, .5, max(cell.x * 1.15, cell.y)) * .35 + smoothstep(.97, 1., fract(vP.y * .7 - uTime * .25)) * .6;
-  float base = smoothstep(1.2, 0., vP.y) * .5;
+  float base = (1.-smoothstep(0., 1.2, vP.y)) * .5;
   hex += uCB * step(.55, fract((atan(vP.z, vP.x) * 6. + vP.y * 3.) )) * .35; // colorblind: diagonal stripes
   float flick = uWarn > .5 ? .55 + .45 * step(.5, fract(uTime * 3.)) : 1.;
   vec3 c = mix(uColor, vec3(1., .3, .2), uWarn * .6);
   gl_FragColor = vec4(c * (f * .7 + hex * .18 + base) * flick * uOpen * .8, 1.); }`,
   });
-  const domeGeo = new THREE.SphereGeometry(1, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2);
+  const domeGeo = new THREE.SphereGeometry(1, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2);
+  const simpleDome = new THREE.SphereGeometry(1, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2);
   const ringGeo = new THREE.RingGeometry(0.97, 1, 96); ringGeo.rotateX(-Math.PI / 2);
   for (let i = 0; i < 4; i++) {
     const g = new THREE.Group();
-    const dome = new THREE.Mesh(domeGeo, domeMat()); dome.scale.set(CONFIG.zones.radius, CONFIG.zones.radius * 0.7, CONFIG.zones.radius); g.add(dome);
+    const dome = new THREE.Mesh(domeGeo, domeMat()); dome.material.forceSinglePass = true; dome.scale.set(CONFIG.zones.radius, CONFIG.zones.radius * 0.7, CONFIG.zones.radius); g.add(dome);
     const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 2.2, 1.6), transparent: true, opacity: 0.9, depthWrite: false })); ring.scale.setScalar(CONFIG.zones.radius); ring.position.y = 0.04; g.add(ring);
     g.visible = false; scene.add(g);
     F.zones.push({ g, dome, ring, open: 0 });
@@ -189,7 +158,7 @@ void main(){ float f = pow(1. - abs(dot(normalize(vN), normalize(vV))), 2.2);
     fragmentShader: `uniform float uTime, uOn; varying vec2 vU;
 void main(){ float s = .5 + .5 * sin(vU.y * 40. + uTime * 6.);
   float streak = .5 + .5 * sin(vU.x * 75.4 + sin(vU.y * 9. - uTime * 2.) * 2.);
-  float fade = smoothstep(0., .08, vU.y) * smoothstep(1., .35, vU.y);
+  float fade = smoothstep(0., .08, vU.y) * (1.-smoothstep(.35, 1., vU.y));
   gl_FragColor = vec4(vec3(.35, .95, 1.6) * (.08 + .14 * s + .16 * streak * streak) * fade * uOn, 1.); }`,
   }));
   beam.position.y = G + 15; beam.visible = false; scene.add(beam);
@@ -197,12 +166,12 @@ void main(){ float s = .5 + .5 * sin(vU.y * 40. + uTime * 6.);
 
   // Ambient ash and embers around the camera.
   F.ambient = (cam, dt, eruption) => {
-    const n = (2 + eruption * 6) * add.scale;
-    for (let i = 0; i < n * dt * 30; i++) {
+    const n = (2 + eruption * 6) * add.scale, jitter = Math.random();
+    for (let i = 0; i < Math.floor(n * dt * 30 + jitter); i++) {
       const x = cam.x + (Math.random() - 0.5) * 60, z = cam.z + (Math.random() - 0.5) * 60;
       add.spawn(x, worldUniforms.uLava.value + Math.random() * 2, z, (Math.random() - .5) * .6, 1.2 + Math.random() * 2.5, (Math.random() - .5) * .6, 4 + Math.random() * 3, 0.06 + Math.random() * 0.06, 3, 0.9, 0.2, 1, { drag: 0.2 });
     }
-    for (let i = 0; i < (1 + eruption * 10) * smoke.scale * dt * 20; i++) {
+    for (let i = 0; i < Math.floor((1 + eruption * 10) * smoke.scale * dt * 20 + jitter); i++) {
       const x = cam.x + (Math.random() - 0.5) * 50, z = cam.z + (Math.random() - 0.5) * 50;
       smoke.spawn(x, cam.y + 6 + Math.random() * 8, z, 0.4, -0.6 - Math.random() * 0.4, 0.2, 7, 0.07, 0.25, 0.24, 0.24, 0.8, { drag: 0.05 });
     }
@@ -210,60 +179,54 @@ void main(){ float s = .5 + .5 * sin(vU.y * 40. + uTime * 6.);
   F.braziers = (list, dt) => {
     for (const b of list) if (Math.random() < 18 * dt * add.scale) add.spawn(b.x + (Math.random() - .5) * .5, b.y, b.z + (Math.random() - .5) * .5, (Math.random() - .5) * .3, 1.2 + Math.random(), (Math.random() - .5) * .3, 0.6 + Math.random() * 0.4, 0.35, 4, 1.3, 0.25, 1, { drag: 1, grow: -0.3 });
   };
-  F.setScale = setScale;
+  F.setScale = (k) => {
+    add.scale = smoke.scale = k;
+    for (const z of F.zones) z.dome.geometry = k < .6 ? simpleDome : domeGeo;
+  };
+  F.setScale(quality.particles);
   F.setLights = (on) => { for (const e of F.eggs) e.light.visible = on; };
   F.setLights(quality.shadow >= 2048);
   return F;
 }
 
 function buildSkyship() {
-  const g = new THREE.Group();
-  const hullMat = new THREE.MeshStandardMaterial({ color: 0x4b3624, roughness: 0.6, metalness: 0.2 });
-  const brass = new THREE.MeshStandardMaterial({ color: 0xb88a3c, roughness: 0.3, metalness: 1 });
-  const canvas = new THREE.MeshStandardMaterial({ color: 0x8c7a62, roughness: 0.9 });
-  const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 1.8, 2.6) });
-  const prof = [];
-  for (let i = 0; i <= 16; i++) { const t = i / 16; prof.push(new THREE.Vector2(Math.sin(t * Math.PI) * 2.4, t * 12 - 6)); }
-  const hull = new THREE.Mesh(new THREE.LatheGeometry(prof, 24), hullMat); hull.rotation.x = Math.PI / 2; hull.scale.set(1, 1, 0.6); g.add(hull);
-  const env = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), canvas); env.scale.set(4.2, 3.2, 9.5); env.position.y = 5.2; g.add(env);
-  for (const s of [-1, 1]) {
-    const eng = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.9, 2.2, 16), brass); eng.rotation.x = Math.PI / 2; eng.position.set(s * 3.4, 1.2, -3); g.add(eng);
-    const ex = new THREE.Mesh(new THREE.CircleGeometry(0.6, 16), glow); ex.position.set(s * 3.4, 1.2, -4.12); ex.rotation.y = Math.PI; g.add(ex);
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.15, 2.6, 3), hullMat); fin.position.set(s * 1.8, 5.5, -8.2); fin.rotation.z = s * 0.6; g.add(fin);
-  }
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.25, 9), hullMat); deck.position.y = 1.1; g.add(deck);
-  const lamp = new THREE.PointLight(0x7fd8ff, 30, 30, 1.6); lamp.position.y = -1; g.add(lamp);
-  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  return g;
+  const ship = prop('Skyship');
+  ship.castShadow = true;
+  return ship;
 }
 
 // ---------------- per-frame updates from match state ----------------
-const eggOffsets = [];
 const NEST_VIEW = { eggs: arena().eggSpots.map((e, id) => ({ id, state: 0, x: e.x, y: e.y, z: e.z, carrier: -1 })), proj: [], clouds: [], puddles: [], zones: [], extraction: null };
 export function updateFx(F, M, dt, opts) {
   F.t += dt;
+  // Scale in drawing-buffer pixels so smoke covers the same area at any DPR.
+  F.add.mat.uniforms.uScale.value = F.smoke.mat.uniforms.uScale.value = opts.canvas.height * .62;
   F.add.update(dt); F.smoke.update(dt);
   if (!M) M = NEST_VIEW; // menus and lobby: eggs rest on the altar
   const A = arena();
   // Eggs.
   M.eggs.forEach((e, i) => {
     const E = F.eggs[i], m = E.mesh;
+    const displayEgg = opts.menu && i === 0;
     const hidden = e.state === EGG.EXTRACTED || e.state === EGG.SECURED || e.state === EGG.LOST || (e.state === EGG.CARRIED && opts.carriedHidden?.(e));
     m.visible = !hidden;
+    E.light.intensity = hidden ? 0 : displayEgg || e.state === EGG.CARRIED ? .34 : 1.65;
     if (hidden) return;
-    if (e.state === EGG.CARRIED && opts.eggAnchor) {
-      const p = opts.eggAnchor(e.carrier);
-      if (p) { m.position.copy(p.pos); m.quaternion.copy(p.quat); m.scale.setScalar(0.72); }
+    if (displayEgg || (e.state === EGG.CARRIED && opts.eggAnchor)) {
+      const p = opts.eggAnchor(displayEgg ? 0 : e.carrier);
+      if (p) { m.position.copy(p.pos); m.quaternion.copy(p.quat); m.scale.setScalar(displayEgg ? .77 : .72); }
     } else {
       const k = 1 - Math.exp(-dt * 18);
-      m.position.x += (e.x - m.position.x) * k; m.position.y += (e.y + 0.32 - m.position.y) * k; m.position.z += (e.z - m.position.z) * k;
-      if (Math.abs(m.position.x - e.x) > 6 || Math.abs(m.position.z - e.z) > 6) m.position.set(e.x, e.y + 0.32, e.z);
+      const floating = e.state === EGG.NEST || e.state === EGG.VAULT;
+      const y = e.y + .32 + (floating ? .085 + Math.sin(F.t * 2 + i) * .047 : 0);
+      m.position.x += (e.x - m.position.x) * k; m.position.y += (y - m.position.y) * k; m.position.z += (e.z - m.position.z) * k;
+      if (Math.abs(m.position.x - e.x) > 6 || Math.abs(m.position.z - e.z) > 6) m.position.set(e.x, y, e.z);
       m.rotation.set(0, F.t * 0.6 + i, e.state === EGG.TOSSED || e.state === EGG.FLYBACK ? F.t * 8 : 0);
       m.scale.setScalar(1);
-      if (e.state === EGG.NEST || e.state === EGG.VAULT) m.position.y += Math.sin(F.t * 2 + i) * 0.04;
       if (e.state === EGG.FLYBACK && Math.random() < 0.6) F.add.spawn(m.position.x, m.position.y, m.position.z, 0, 0, 0, 0.6, 0.25, 3, 2, 0.6, 1);
     }
-    E.halo.material.opacity = 0.45 + 0.15 * Math.sin(F.t * 3 + i);
+    E.light.position.copy(m.position);
+    E.halo.material.opacity = 0.16 + 0.05 * Math.sin(F.t * 3 + i);
   });
   // Projectiles: server ones (except my own, drawn locally).
   const seen = new Set();
@@ -314,7 +277,7 @@ export function updateFx(F, M, dt, opts) {
     const z = M.zones[i];
     const open = z && (z.state === 1 || z.state === 2 || (i === 0 && M.phase === 3));
     Z.open += ((open ? 1 : 0) - Z.open) * Math.min(1, dt * 2.5);
-    Z.g.visible = Z.open > 0.01;
+    Z.g.visible = !!z && Z.open > 0.01;
     if (!z) return;
     const site = z.kind ? A.vaults[z.idx] : A.isles[z.idx];
     Z.g.position.set(site.x, G, site.z);
@@ -336,6 +299,8 @@ export function updateFx(F, M, dt, opts) {
     if (k > 0) {
       const d = Math.max(0, 1 - Math.min(1, k)), e = d * d;
       F.ship.position.set(isle.x + e * 40, G + 9 + e * 60 + Math.sin(F.t * 0.8) * 0.3, isle.z - e * 70);
+      F.ship.rotation.z = -.22 * e + .023 * Math.sin(F.t * .73);
+      F.ship.rotation.x = .12 * e + .016 * Math.sin(F.t * .61);
       F.ship.rotation.y = Math.atan2(-isle.x, -isle.z) + Math.sin(F.t * 0.4) * 0.05;
     }
     F.beam.visible = tl >= X.at;
@@ -405,4 +370,3 @@ export const fxEvent = {
   heat(F, p, dt) { if (Math.random() < 40 * dt * F.add.scale) F.add.spawn(p.x + (Math.random() - .5) * .7, p.y + Math.random() * 1.8, p.z + (Math.random() - .5) * .7, 0, 1 + Math.random(), 0, 0.7, 0.14, 4, 1.1, 0.2, 1, { drag: 0.5 }); },
   revive(F, p) { F.add.burst(30, p.x, p.y + 0.6, p.z, 2.5, 0.9, 0.25, 0x6affd8, { hdr: 2.5, grav: -2 }); },
 };
-void eggOffsets; void V3;

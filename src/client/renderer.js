@@ -5,11 +5,12 @@ import {
   LUT3DEffect, LookupTexture, NoiseEffect, VignetteEffect, DepthOfFieldEffect, BlendFunction, Effect, EffectAttribute,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import { pixelRatio, resolutionController } from './renderBudget.js';
 import { CONFIG } from '../shared/game.config.ts';
 
 // Screen-space status overlays (06 §4) + heat haze over the lava. One merged shader.
 class StatusEffect extends Effect {
-  constructor() {
+  constructor(haze) {
     super('StatusEffect', `
 uniform float uBlind, uStuck, uLowHp, uRed, uGreen, uDowned, uHaze, uTime, uCB, uLava, uFlash, uEruption, uSafe;
 uniform mat4 uInvProj, uInvView;
@@ -17,7 +18,7 @@ float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(hs(i), hs(i+vec2(1,0)), f.x), mix(hs(i+vec2(0,1)), hs(i+vec2(1,1)), f.x), f.y); }
 float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 4; i++){ s += a * vn(p); p *= 2.03; a *= .5; } return s; }
-void mainUv(inout vec2 uv) {
+${haze ? `void mainUv(inout vec2 uv) {
   if (uHaze > 0.001) {
     float d = readDepth(uv);
     if (d < 0.9999) {
@@ -28,7 +29,7 @@ void mainUv(inout vec2 uv) {
       uv += vec2(sin(w.x * 2.1 + uTime * 3.3) + sin(w.z * 1.3 - uTime * 2.1), cos(w.z * 1.7 + uTime * 2.9)) * .0018 * nearLava * far * uHaze;
     }
   }
-}
+}` : ''}
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   vec3 c = inputColor.rgb;
   vec2 q = uv - .5; q.x *= aspect;
@@ -40,14 +41,18 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   float beat = pow(.5 + .5 * sin(uTime * 7.4), 8.);
   c = mix(c, c * vec3(1., .2, .18), clamp(uLowHp * smoothstep(.35, .85, r) * (.55 + .45 * beat) + uDowned * smoothstep(.2, .8, r) * .7, 0., 1.));
   // Blinded: rolling grey fog that leaves the HUD readable.
+  if (uBlind > .001) {
   float fog = fbm(uv * vec2(aspect, 1.) * 3. + vec2(uTime * .12, -uTime * .05));
-  float clear = smoothstep(.18, .02, r) * .25;
+  float clear = (1.-smoothstep(.02, .18, r)) * .25;
   c = mix(c, vec3(.62, .63, .66) * (.75 + .35 * fog), uBlind * (.9 - clear));
+  }
   // Stuck: yellow goo creeping in from the edges.
+  if (uStuck > .001) {
   float gn = fbm(uv * 5. + vec2(0., uTime * .15));
   float goo = smoothstep(.36, .52, r + (gn - .5) * .22);
   vec3 gooC = mix(vec3(.95, .7, .08), vec3(1., .93, .45), smoothstep(.55, .8, fbm(uv * 14. + uTime * .1)));
   c = mix(c, gooC, goo * uStuck * .92);
+  }
   // Zone borders: thin pulsing red outside zones, calm teal inside.
   vec2 e = abs(uv - .5) * 2.;
   float band = smoothstep(.955, 1., max(e.x, e.y));
@@ -59,7 +64,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   c = mix(c, c * vec3(1.12, .9, .82), uEruption * .35);
   outputColor = vec4(c, inputColor.a);
 }`, {
-      attributes: EffectAttribute.DEPTH,
+      attributes: haze ? EffectAttribute.DEPTH : EffectAttribute.NONE,
       uniforms: new Map(['uBlind', 'uStuck', 'uLowHp', 'uRed', 'uGreen', 'uDowned', 'uHaze', 'uTime', 'uCB', 'uLava', 'uFlash', 'uEruption', 'uSafe']
         .map((k) => [k, new THREE.Uniform(0)]).concat([['uInvProj', new THREE.Uniform(new THREE.Matrix4())], ['uInvView', new THREE.Uniform(new THREE.Matrix4())]])),
     });
@@ -94,33 +99,42 @@ export function createRenderer(canvas) {
   renderer.info.autoReset = false;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 1, 0.1, 900);
-  const R = { renderer, scene, camera, quality: 'high', preset: CONFIG.graphics.high, composer: null, status: new StatusEffect(), dofOn: false, fps: 60 };
-  const status = R.status;
-  status.uniforms.get('uLava').value = CONFIG.arena.lava;
+  const budget = resolutionController();
+  const hdr = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+  const R = { renderer, scene, camera, quality: 'high', preset: CONFIG.graphics.high, composer: null, status: null, dofOn: false, fps: 60, adaptive: true };
+  let focusTarget = null, focusRange = 3;
 
   function build() {
     const q = R.preset;
+    const status = new StatusEffect(q.haze);
+    status.uniforms.get('uLava').value = CONFIG.arena.lava;
+    if (R.status) for (const [key, u] of R.status.uniforms) status.uniforms.get(key).value = u.value;
+    status.uniforms.get('uHaze').value = q.haze ? 1 : 0;
+    R.status = status;
     R.composer?.dispose();
-    const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
+    const composer = new EffectComposer(renderer, { frameBufferType: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType });
     composer.addPass(new RenderPass(scene, camera));
-    if (q.ao) {
+    if (q.ao && hdr) {
       const ao = new N8AOPostPass(scene, camera, innerWidth, innerHeight);
       Object.assign(ao.configuration, { aoRadius: 1.6, distanceFalloff: 0.8, intensity: 2.2, color: new THREE.Color(0x0b0604), halfRes: R.quality !== 'ultra', gammaCorrection: false });
       ao.setQualityMode(R.quality === 'ultra' ? 'High' : 'Medium');
       composer.addPass(ao);
       R.ao = ao;
     } else R.ao = null;
-    R.dof = new DepthOfFieldEffect(camera, { worldFocusDistance: 6, worldFocusRange: 4, bokehScale: 3.2, resolutionScale: 0.5 });
-    R.dofPass = new EffectPass(camera, R.dof);
-    R.dofPass.enabled = R.dofOn && q.bloom;
-    composer.addPass(R.dofPass);
+    R.dof = R.dofPass = R.bloom = null;
+    if (hdr && q.lod >= 2) {
+      R.dof = new DepthOfFieldEffect(camera, { worldFocusDistance: 6, worldFocusRange: 4, bokehScale: 2.3, resolutionScale: .5 });
+      R.dofPass = new EffectPass(camera, R.dof);
+      composer.addPass(R.dofPass);
+      setDof(R.dofOn, focusTarget, focusRange);
+    }
     const effects = [];
-    if (q.bloom) effects.push(R.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.85, luminanceSmoothing: 0.3, intensity: 1.15, radius: 0.72 }));
-    effects.push(new ToneMappingEffect({ mode: ToneMappingMode.AGX }));
+    if (q.bloom && hdr) effects.push(R.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.85, luminanceSmoothing: 0.3, intensity: .68, radius: .64, levels: q.lod === 1 ? 4 : 6 }));
+    if (hdr) effects.push(new ToneMappingEffect({ mode: ToneMappingMode.AGX }));
     effects.push(new LUT3DEffect(gradingLUT(), { blendFunction: BlendFunction.NORMAL }));
     effects.push(status);
     effects.push(new VignetteEffect({ darkness: 0.5, offset: 0.32 }));
-    if (R.quality !== 'low') { const n = new NoiseEffect({ premultiply: true }); n.blendMode.opacity.value = 0.05; effects.push(n); }
+    if (q.lod >= 2) { const n = new NoiseEffect({ premultiply: true }); n.blendMode.opacity.value = 0.022; effects.push(n); }
     composer.addPass(new EffectPass(camera, ...effects));
     if (q.smaa) composer.addPass(new EffectPass(camera, new SMAAEffect()));
     R.composer = composer;
@@ -129,34 +143,43 @@ export function createRenderer(canvas) {
   function setQuality(name) {
     R.quality = name; R.preset = CONFIG.graphics[name] || CONFIG.graphics.high;
     renderer.shadowMap.enabled = R.preset.shadow > 0;
-    status.uniforms.get('uHaze').value = R.preset.haze ? 1 : 0;
+    budget.reset();
     scene.traverse((o) => { if (o.isMesh && o.material) o.material.needsUpdate = true; });
     R.onQuality?.(R.preset);
     build();
   }
   function resize() {
-    const w = innerWidth, h = innerHeight;
-    const dpr = Math.min(devicePixelRatio || 1, R.preset.pixelRatio);
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(w, h, false);
+    const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+    const dpr = pixelRatio(R.preset, w, h, devicePixelRatio || 1, budget.scale);
+    renderer.setDrawingBufferSize(w, h, dpr);
+    R.scale = budget.scale;
     R.composer?.setSize(w, h);
     camera.aspect = w / h; camera.updateProjectionMatrix();
   }
   function setDof(on, target, range = 3) {
-    R.dofOn = on;
+    R.dofOn = on; focusTarget = target; focusRange = range;
     if (R.dofPass) R.dofPass.enabled = on && R.preset.bloom;
-    if (on && target) { R.dof.target = target; R.dof.cocMaterial.worldFocusRange = range; }
+    if (R.dof && on && target) { R.dof.target = target; R.dof.cocMaterial.worldFocusRange = range; }
+  }
+  function setAdaptive(on) {
+    R.adaptive = on;
+    budget.reset();
+    if (R.composer) resize();
   }
   let last = performance.now(), acc = 0, frames = 0;
   function render(dt, time) {
+    const status = R.status;
+    const now = performance.now(), interval = now - last;
+    if (R.adaptive && budget.sample(interval)) resize();
     status.uniforms.get('uTime').value = time;
     status.uniforms.get('uInvProj').value.copy(camera.projectionMatrixInverse);
     status.uniforms.get('uInvView').value.copy(camera.matrixWorld);
     renderer.info.reset();
+    R.cullProps?.(camera, renderer.shadowMap.enabled);
     R.composer.render(dt);
-    const now = performance.now(); acc += now - last; last = now; frames++;
+    acc += interval; last = now; frames++;
     if (acc > 500) { R.fps = (frames * 1000) / acc; acc = 0; frames = 0; }
   }
-  Object.assign(R, { build, setQuality, resize, render, setDof });
+  Object.assign(R, { build, setQuality, resize, render, setDof, setAdaptive });
   return R;
 }

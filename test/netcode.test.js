@@ -9,6 +9,7 @@ import { DT } from '../src/shared/game.config.ts';
 
 function harness(latencyMs) {
   let T = 1e6;
+  let nextPing = T + 1600;
   const now = () => T, inbox = [], toServer = [];
   const room = createRoom('NETTST', (to, m) => inbox.push({ at: T + latencyMs / 2, m: structuredClone(m) }), () => {}, now);
   room.input('self', { k: 'hello', v: ROOM_VERSION, code: 'NETTST', create: true, name: 'Tester', solo: true });
@@ -34,6 +35,11 @@ function harness(latencyMs) {
     room, C,
     tick(cmdFn) {
       T += 1000 / 60;
+      // The real transport sends heartbeats even during the 8 s vault pick.
+      if (T >= nextPing) {
+        toServer.push({ at: T + latencyMs / 2, m: { k: 'ping', t: T } });
+        nextPing += 1600;
+      }
       room.update();
       deliver();
       if (!C.mv || C.phase !== PHASE.HEIST) return;
@@ -63,4 +69,21 @@ test('prediction stays within a few cm of the authority at 150 ms RTT', () => {
   const avg = H.C.errs.reduce((a, b) => a + b, 0) / H.C.errs.length;
   assert.ok(avg < 0.05, 'average correction ' + avg.toFixed(4) + ' m');
   assert.ok(H.C.maxErr < 0.05, 'max correction ' + H.C.maxErr.toFixed(3) + ' m');
+});
+
+test('a stalled Quick Play renderer keeps its seat, network rooms still time out', () => {
+  for (const localOnly of [false, true]) {
+    let time = 1e6;
+    const messages = [], dropped = [];
+    const room = createRoom('STALLX', (_, m) => messages.push(m), (id) => dropped.push(id), () => time, { localOnly });
+    room.input('self', { k: 'hello', v: ROOM_VERSION, code: 'STALLX', create: true, name: 'Player', solo: true });
+    room.input('self', { k: 'start' });
+    time += 10000;
+    room.update();
+    assert.deepEqual(dropped, localOnly ? [] : ['self']);
+    if (localOnly) {
+      room.input('self', { k: 'ping', t: time });
+      assert.equal(messages.at(-1).k, 'pong');
+    }
+  }
 });

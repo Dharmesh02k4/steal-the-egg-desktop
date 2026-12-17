@@ -117,10 +117,10 @@ export const CONFIG = {
 
   graphics: {
     // Quality presets scale shadows, post FX, texture size, particles and LOD.
-    low: { pixelRatio: 1, shadow: 0, ao: false, bloom: false, smaa: false, haze: false, texture: 256, particles: 0.35, lod: 0 },
-    medium: { pixelRatio: 1.25, shadow: 1024, ao: false, bloom: true, smaa: true, haze: false, texture: 512, particles: 0.6, lod: 1 },
-    high: { pixelRatio: 1.75, shadow: 2048, ao: true, bloom: true, smaa: true, haze: true, texture: 1024, particles: 1, lod: 2 },
-    ultra: { pixelRatio: 2, shadow: 4096, ao: true, bloom: true, smaa: true, haze: true, texture: 1024, particles: 1.4, lod: 2 },
+    low: { pixelRatio: 1, maxPixels: 960000, shadow: 0, ao: false, bloom: false, smaa: false, haze: false, texture: 256, particles: 0.35, lod: 0 },
+    medium: { pixelRatio: 1.25, maxPixels: 1555200, shadow: 1024, ao: false, bloom: true, smaa: false, haze: false, texture: 512, particles: 0.6, lod: 1 },
+    high: { pixelRatio: 1.5, maxPixels: 2560000, shadow: 2048, ao: true, bloom: true, smaa: true, haze: true, texture: 1024, particles: 1, lod: 2 },
+    ultra: { pixelRatio: 2, maxPixels: 8294400, shadow: 4096, ao: true, bloom: true, smaa: true, haze: true, texture: 1024, particles: 1.4, lod: 2 },
     shadowSpan: 70,
   },
 } as const;

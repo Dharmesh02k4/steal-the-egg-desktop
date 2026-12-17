@@ -34,7 +34,16 @@ float woodH(vec2 uv){ float plank = floor(uv.y * 4.); float g = fbm(vec2(uv.x * 
   return seam * (.6 + .4 * g) + .05 * fbm(uv * 30., 30.); }
 float H(vec2 uv){ if (uMode < 2) return rockH(uv); if (uMode < 4) return brickH(uv); return woodH(uv); }
 void main(){
-  vec2 uv = vUv; float h = H(uv);
+  vec2 uv = vUv;
+  // A seamless flow tile shared by the clouds and lava. Pay for the noise
+  // octaves and Voronoi search only once, including on the lowest preset.
+  if (uMode == 6) {
+    vec2 flow = vec2(fbm(uv*6., 6.), fbm(uv*6.+3.1, 6.));
+    vec2 v = vor(uv*9. + flow*1.1, 9.);
+    gl_FragColor = vec4(flow, 1. - smoothstep(.0, .105, v.y), v.x);
+    return;
+  }
+  float h = H(uv);
   if (uMode == 0 || uMode == 2 || uMode == 4) {
     vec3 col; float ao = .55 + .45 * h;
     if (uMode == 0) {
@@ -69,9 +78,9 @@ export function bakeTextures(renderer, size) {
   scene.add(quad);
   const out = {};
   const prev = renderer.getRenderTarget();
-  ['rockA', 'rockN', 'brickA', 'brickN', 'woodA', 'woodN'].forEach((name, mode) => {
-    const rt = new THREE.WebGLRenderTarget(size, size, { type: THREE.UnsignedByteType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8 });
-    rt.texture.colorSpace = mode % 2 === 0 ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  ['rockA', 'rockN', 'brickA', 'brickN', 'woodA', 'woodN', 'flow'].forEach((name, mode) => {
+    const dim = mode === 6 ? 512 : size;
+    const rt = new THREE.WebGLRenderTarget(dim, dim, { type: THREE.UnsignedByteType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: size <= 512 || mode === 6 ? 1 : 4 });
     mat.uniforms.uMode.value = mode;
     renderer.setRenderTarget(rt);
     renderer.render(scene, cam);
@@ -94,8 +103,9 @@ export const worldUniforms = {
 export function surfaceMaterial(tex, { kind = 'rock', space = 'world', scale = 0.25, tint = 0xffffff, ash = 0, glow = 1, cracks = 1, metal = 0, rough = 1, sway = false } = {}) {
   const A = tex[kind + 'A'], N = tex[kind + 'N'];
   const m = new THREE.MeshStandardMaterial({ color: tint, roughness: rough, metalness: metal, envMapIntensity: 0.7 });
+  m.userData.terrain = true;
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, worldUniforms, { tA: { value: A }, tN: { value: N }, uScale: { value: scale }, uAshAmt: { value: ash }, uGlowAmt: { value: glow }, uCracks: { value: cracks } });
+    Object.assign(sh.uniforms, worldUniforms, { tContact: { value: tex.contact }, tA: { value: A }, tN: { value: N }, uScale: { value: scale }, uAshAmt: { value: ash }, uGlowAmt: { value: glow }, uCracks: { value: cracks } });
     const obj = space === 'object', loc = space === 'local';
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vTP; varying vec3 vTN; varying vec3 vWP; varying vec3 vWN; varying float vRot;' + (loc ? '\nattribute vec3 tpos; attribute vec3 tnor; attribute float trot;' : '') + (sway ? '\nattribute vec4 sway; uniform float uTime;' : ''))
@@ -113,19 +123,31 @@ export function surfaceMaterial(tex, { kind = 'rock', space = 'world', scale = 0
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vTP; varying vec3 vTN; varying vec3 vWP; varying vec3 vWN; varying float vRot;
-uniform sampler2D tA; uniform sampler2D tN; uniform float uScale, uAshAmt, uGlowAmt, uCracks, uLava, uLavaGlow, uTime, uAsh; uniform vec3 uLavaColor;
-vec4 triA; vec4 triN; vec3 triW;
+uniform sampler2D tContact; uniform sampler2D tA; uniform sampler2D tN; uniform float uScale, uAshAmt, uGlowAmt, uCracks, uLava, uLavaGlow, uTime, uAsh; uniform vec3 uLavaColor;
+vec4 triA; vec4 triN; vec3 triW; vec2 triX, triY, triZ;
 void triplanar(){
   vec3 n = normalize(vTN); vec3 w = pow(abs(n), vec3(4.)); w /= (w.x + w.y + w.z);
   vec3 p = vTP * uScale;
-  vec4 ax = texture2D(tA, p.zy), ay = texture2D(tA, p.xz), az = texture2D(tA, p.xy);
-  vec4 nx = texture2D(tN, p.zy), ny = texture2D(tN, p.xz), nz = texture2D(tN, p.xy);
-  triA = ax * w.x + ay * w.y + az * w.z; triN = nx * w.x + ny * w.y + nz * w.z; triW = w;
+  #ifdef SIMPLE_SURFACE
+    // Dominant-axis projection on the mobile path, two texture fetches.
+    vec2 st = w.y >= max(w.x, w.z) ? p.xz : (w.x > w.z ? p.zy : p.xy);
+    triA = texture2D(tA, st);
+    triN = texture2D(tN, st);
+    triX = triY = triZ = triN.xy * 2. - 1.;
+  #else
+    vec4 ax = texture2D(tA, p.zy), ay = texture2D(tA, p.xz), az = texture2D(tA, p.xy);
+    vec4 nx = texture2D(tN, p.zy), ny = texture2D(tN, p.xz), nz = texture2D(tN, p.xy);
+    triA = ax * w.x + ay * w.y + az * w.z; triN = nx * w.x + ny * w.y + nz * w.z;
+    triX = nx.xy * 2. - 1.; triY = ny.xy * 2. - 1.; triZ = nz.xy * 2. - 1.;
+  #endif
+  triW = w;
 }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
   triplanar();
   vec3 wn = normalize(vWN);
   diffuseColor.rgb *= triA.rgb;
+  float shade = texture2D(tContact, vWP.xz / 128. + .5).r;
+  diffuseColor.rgb *= mix(1., shade, smoothstep(.56, .96, wn.y));
   float ashMask = smoothstep(.55, .95, wn.y) * smoothstep(.35, .65, triN.a + (uAshAmt - .5) * .6) * (uAshAmt + uAsh * .5);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19, .18, .175) * (.75 + .5 * triN.a), clamp(ashMask, 0., .85));`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -133,10 +155,8 @@ void triplanar(){
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   {
     vec3 n0 = normalize(vTN);
-    vec3 tx = vec3(triN.xy * 2. - 1., 0.), ty = tx, tz = tx;
-    vec4 nxs = texture2D(tN, vTP.zy * uScale), nys = texture2D(tN, vTP.xz * uScale), nzs = texture2D(tN, vTP.xy * uScale);
-    vec2 a = nxs.xy * 2. - 1., b = nys.xy * 2. - 1., c = nzs.xy * 2. - 1.;
-    vec3 pn = normalize(n0 + triW.x * vec3(0., a.y, a.x) * sign(n0.x) + triW.y * vec3(b.x, 0., b.y) + triW.z * vec3(c.x, c.y, 0.) * sign(n0.z));
+    vec3 pn = normalize(n0 + triW.x * vec3(0., triX.y, triX.x) * sign(n0.x) + triW.y * vec3(triY.x, 0., triY.y) + triW.z * vec3(triZ.x, triZ.y, 0.) * sign(n0.z));
+    pn = normalize(mix(n0, pn, .64));
     ${obj ? 'pn = normalize(mat3(modelMatrix) * pn);' : ''}
     ${loc ? 'float cr = cos(vRot), sr = sin(vRot); pn = normalize(vec3(cr * pn.x + sr * pn.z, pn.y, -sr * pn.x + cr * pn.z));' : ''}
     normal = normalize((viewMatrix * vec4(pn, 0.)).xyz);
@@ -148,11 +168,17 @@ void triplanar(){
     float above = max(0., vWP.y - uLava);
     float bounce = exp(-above * .42) * (.35 + .65 * clamp(-wn.y * .8 + .4, 0., 1.));
     totalEmissiveRadiance += uLavaColor * bounce * .55 * uGlowAmt * uLavaGlow * (diffuseColor.r + diffuseColor.g + .05) * 2.2;
-    float crack = (1. - smoothstep(.12, .2, triN.a)) * smoothstep(uLava + 3.2, uLava + .2, vWP.y) * uCracks;
+    float crack = (1. - smoothstep(.12, .2, triN.a)) * (1. - smoothstep(uLava + .2, uLava + 3.2, vWP.y)) * uCracks;
     float pulse = .7 + .3 * sin(uTime * 1.7 + vWP.x * .3 + vWP.z * .2);
     totalEmissiveRadiance += uLavaColor * 5.5 * crack * pulse * uLavaGlow;
   }`);
   };
   m.customProgramCacheKey = () => 'surf-' + kind + '-' + space + (sway ? '-sway' : '');
+  // Keep both variants so a live preset change never rebuilds terrain buffers.
+  const simple = new THREE.MeshLambertMaterial({ color: tint });
+  simple.defines = { SIMPLE_SURFACE: 1 };
+  simple.onBeforeCompile = m.onBeforeCompile;
+  simple.customProgramCacheKey = m.customProgramCacheKey;
+  m.userData.simple = simple;
   return m;
 }

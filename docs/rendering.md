@@ -1,0 +1,46 @@
+# Rendering Caldera Heist
+
+## Measured work per frame
+
+This comparison uses the production build, a fixed camera facing the Nest, eight characters, and the Low preset at 844 × 390 drawing-buffer pixels. Both builds ran in headless Chromium with SwiftShader on the same CPU-only Cloud computer.
+
+| Metric | Previous build `6bcb4a5` | Blender update |
+|---|---:|---:|
+| Triangles | 263,143 | 124,849 |
+| Draw calls | 31 | 35 |
+| Median render and pixel readback | 605 ms | 199 ms |
+
+The new scene uses four extra draw calls for the additional assets and submits about 53% fewer triangles. The benchmark hides transparent effects, disables adaptive scaling and positions all eight characters in view. It discards four warm-up frames, then times eleven frames with a one-pixel readback after each render. Readback forces synchronization. These are software render timings for a controlled scene. They cannot predict real phone or laptop FPS, network latency, or sustained thermal performance.
+
+### Reproduce
+
+Use Node 24 and a Chromium installation. Run `npm ci`, `npm test`, `npm run build`, then `npm run test:render`. Install the browser with `npx playwright install chromium` if needed, or select a system browser with `CHROMIUM_PATH=/usr/bin/chromium npm run test:render`. The script starts and closes a loopback preview automatically. It checks the landscape menu, a short jump tap, pause and resume, the fixed scene's 150,000-triangle budget, the eruption, extraction and return to menu.
+
+To compare a separately served older build, run `npm run test:render -- http://127.0.0.1:5175/` using its local URL. This runs only the common benchmark so older builds can be measured without the new controls. The in-game FPS display is useful for real-device testing. Check a busy Nest fight, smoke, the eruption and the extraction beam after several minutes of play.
+
+## Rendering decisions
+
+- Low uses diffuse terrain lighting, two dominant-axis texture samples and a baked contact map. Medium and higher blend material detail across all three axes. The flow texture for clouds and lava is generated once. Opaque geometry fills depth before the lava and sky draw.
+- The character builder binds vertex-painted parts into one skinned mesh. Its fixed local bounding sphere accommodates action poses. The animation layers turn banking, ascent, falling, landing, dash and mantle onto the stride. Cloth responds to speed, turning and vertical velocity.
+- Repeated props use instanced meshes. A camera-frustum test compacts visible transforms. Offscreen shadow casters stay in the light pass. Egg lights keep stable shader variants as players secure eggs.
+- Adaptive resolution steps down after two slow one-second windows and recovers after five fast ones. The scale range is 70–100% on each axis. The preset also caps total pixel count. The match worker and prediction still run at their original fixed tick rate.
+- The browser loads one GLB. The Vite production build still warns about the main JavaScript chunk, which includes Three.js and postprocessing.
+
+## Blender workflow
+
+Open [caldera.blend](../assets/caldera.blend) to inspect the vertex-painted library. Each object has a local origin at its attachment point. The display grid scales and positions objects for inspection. The script exports the game meshes at their original scale before arranging this grid.
+
+The canonical source is [forge.py](../tools/forge.py). From the repository root, regenerate the GLB using Blender 4.3.2 with the bundled glTF exporter.
+
+```sh
+blender -b --factory-startup --python-exit-code 1 --python tools/forge.py
+```
+
+Append `-- --blend` to regenerate the editable library too. Regeneration overwrites the generated files, so preserve manual edits first. The exported game axes are Y up and Z forward. Each mesh has a single indexed primitive, linear vertex paint and a custom `_SURFACE` vector containing roughness, metalness and emission. Negative roughness selects the team dye on character parts. The runtime uses the absolute value for shading.
+
+## Web references
+
+- [MDN WebGL best practices](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices) covers back-buffer sizing, batching and fragment work.
+- [Three.js InstancedMesh](https://threejs.org/docs/pages/InstancedMesh.html) covers sharing geometry and changing instance transforms.
+- [Three.js WebGLRenderer](https://threejs.org/docs/pages/WebGLRenderer.html) documents the render statistics and drawing-buffer dimensions.
+- [Three.js GLTFLoader](https://threejs.org/docs/pages/GLTFLoader.html) describes parsing the Blender export.

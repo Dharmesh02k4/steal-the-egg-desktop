@@ -1,8 +1,8 @@
-// Multiplayer transport, moved verbatim from v1 `mountGame.js` (no protocol or logic changes).
+// Multiplayer transport from v1, with a separate local-only Quick Play authority.
 // PeerJS WebRTC data channels between browsers, BroadcastChannel for tabs in the same browser,
 // and an optional WebSocket room server. The room authority runs in the host's tab (worker).
 //
-// Only addition: `?lag=150` delays this tab's traffic by 150 ms round trip for netcode testing.
+// `?lag=150` delays this tab's traffic by 150 ms round trip for netcode testing.
 import { Peer } from 'peerjs';
 import { createRoom, ROOM_VERSION, SEATS } from './createRoom.js';
 
@@ -12,13 +12,13 @@ const lagged = (fn) => (LAG ? (...a) => setTimeout(() => fn(...a), LAG / 2) : fn
 const SERVER_MODE=false;
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',validCode=s=>/^[A-HJ-NP-Z2-9]{6}$/.test(s);
 const randomID=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>alphabet[v%32]).join('');
-function directAuthority(code,onMessage,onDrop){
+function directAuthority(code,onMessage,onDrop,localOnly=false){
  // Run the clock independently of expensive rendering frames.
  let w,timer,local,started=false,disposed=false,pending=[];
  function fallback(){
   if(disposed||started||local)return;
   w?.terminate();
-  local=createRoom(code,(i,m)=>queueMicrotask(()=>onMessage(i,m)),onDrop);
+  local=createRoom(code,(i,m)=>queueMicrotask(()=>onMessage(i,m)),onDrop,undefined,{localOnly});
   timer=setInterval(()=>local.update(),1000/60);
   for(let [id,m] of pending)local.input(id,m);
   pending=[]
@@ -31,7 +31,7 @@ function directAuthority(code,onMessage,onDrop){
    if(d.drop)onDrop(d.to);else onMessage(d.to,d.data)
   };
   w.onerror=()=>{if(!started)fallback();else onMessage('self',{k:'closed',why:'The room stopped. Create a new room to play again.'})};
-  w.postMessage({command:'init',id:code})
+  w.postMessage({command:'init',id:code,localOnly})
  }catch{fallback()}
  return {input(id,m){if(local)local.input(id,m);else{if(!started)pending.push([id,m]);w.postMessage({command:'in',id,m})}},
   disconnect(id){if(local)local.disconnect(id);else w.postMessage({command:'gone',id})},
@@ -230,7 +230,7 @@ export function localRoom(start, onmessage, fail) {
   if (m.k === 'welcome') ready = true;
   if (ready) onmessage(m);
  });
- const authority = directAuthority(code, (id, m) => { if (id === 'self') receive(m); }, () => {});
+ const authority = directAuthority(code, (id, m) => { if (id === 'self') receive(m); }, () => {}, true);
  const deliver = lagged((m) => { if (!stopped) authority.input('self', m); });
  function send(m) { if (!stopped && (ready || m.k === 'hello')) deliver(m); }
  function stop() { if (stopped) return; stopped = true; authority.close(); }

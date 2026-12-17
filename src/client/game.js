@@ -26,18 +26,18 @@ const KITS = [{ top: 2, cut: 0, skin: 1, glasses: 2, hair: 0, beard: 1, gender: 
 
 function detectQuality() {
   const touch = matchMedia('(pointer: coarse)').matches, cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 4;
-  if (touch) return mem >= 6 ? 'medium' : 'low';
-  return cores >= 8 && mem >= 8 ? 'high' : 'medium';
+  if (touch || cores <= 4 || mem < 4) return 'low';
+  return cores >= 12 && mem >= 8 ? 'high' : 'medium';
 }
 
 export function mountGame() {
   let disposed = false, raf = 0;
   const canvas = document.getElementById('game');
-  if (!canvas.getContext('webgl2')) { store.set({ loading: 'This game needs WebGL 2. Enable hardware acceleration in your browser to play.' }); return () => {}; }
+  if (!canvas.getContext('webgl2', { antialias: false, stencil: false, powerPreference: 'high-performance' })) { store.set({ loading: 'This game needs WebGL 2. Enable hardware acceleration in your browser to play.' }); return () => {}; }
   let prefs = loadPrefs(), look = loadLook();
-  if (!prefs.quality) prefs.quality = detectQuality();
+  if (!CONFIG.graphics[prefs.quality]?.pixelRatio) prefs.quality = detectQuality();
   const qOverride = new URLSearchParams(location.search).get('quality');
-  if (CONFIG.graphics[qOverride]) prefs.quality = qOverride;
+  if (CONFIG.graphics[qOverride]?.pixelRatio) prefs.quality = qOverride;
   const touch = matchMedia('(pointer: coarse)').matches;
   store.set({ prefs, look, touch });
 
@@ -49,31 +49,35 @@ export function mountGame() {
   const W = buildWorld(R, tex);
   // ---- lighting: warm low key from the dusk sun, lava bounce from below, cool fill ----
   const sunDir = new THREE.Vector3(-0.62, 0.46, -0.64).normalize();
-  const sun = new THREE.DirectionalLight(new THREE.Color(1.0, 0.66, 0.44), 2.4);
+  const sun = new THREE.DirectionalLight(new THREE.Color(1.0, 0.76, 0.54), 2.55);
   sun.castShadow = true;
   const span = CONFIG.graphics.shadowSpan / 2;
   Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 260 });
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035; sun.shadow.radius = 2.5;
   scene.add(sun, sun.target);
-  const hemi = new THREE.HemisphereLight(0x42507a, 0xff5a1a, 0.55); scene.add(hemi);
+  const hemi = new THREE.HemisphereLight(0xb4ccff, 0xff7541, 0.73); scene.add(hemi);
   const lavaUp = new THREE.DirectionalLight(new THREE.Color(1, 0.36, 0.08), 0.75); lavaUp.position.set(0.2, -1, 0.1); scene.add(lavaUp, lavaUp.target);
-  const fill = new THREE.DirectionalLight(0x7088ff, 0.28); fill.position.set(0.7, 0.4, 0.8); scene.add(fill);
-  scene.fog = new THREE.FogExp2(0x2a1510, 0.0075);
-  let envRT = skyEnvironment(R.renderer); scene.environment = envRT.texture; scene.environmentIntensity = 0.75;
+  const fill = new THREE.DirectionalLight(0xc4dcff, .94); fill.position.set(0.7, 0.4, 0.8); scene.add(fill);
+  scene.fog = new THREE.FogExp2(0x6f465c, 0.0081);
+  const envRT = skyEnvironment(R.renderer, tex.flow); scene.environment = envRT.texture; scene.environmentIntensity = 0.58;
   const braziers = [];
   W.braziers.slice(0, 4).forEach((b) => { const l = new THREE.PointLight(0xff8a3a, 8, 9, 2); l.position.set(b.x, b.y + 0.3, b.z); scene.add(l); braziers.push(l); });
   const applyQuality = (q) => {
     sun.castShadow = q.shadow > 0;
-    if (q.shadow) { sun.shadow.mapSize.set(q.shadow, q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    sun.shadow.map?.dispose(); sun.shadow.map = null;
+    if (q.shadow) sun.shadow.mapSize.set(q.shadow, q.shadow);
+    canvas.dataset.quality = R.quality;
     braziers.forEach((l) => { l.visible = q.shadow >= 2048; });
+    lavaUp.visible = q.lod > 0;
     F?.setScale(q.particles); F?.setLights(q.shadow >= 2048);
-    PL && (PL.high = q.shadow >= 4096);
+    PL && (PL.high = q.shadow >= 2048);
     R.onQualityWorld?.(q);
   };
   R.onQuality = applyQuality;
   let F = null, PL = null;
   F = createFx(R, R.preset);
   PL = createPlayers(R, document.getElementById('labels'));
+  R.setAdaptive(prefs.adaptive);
   R.setQuality(prefs.quality);
 
   const cam = createCameraRig(camera, world);
@@ -133,23 +137,29 @@ export function mountGame() {
 
   function setMenuScene() {
     mode = 'menu'; PL.clear(); hud.reset();
+    eruption = skyUniforms.uEruption.value = worldUniforms.uAsh.value = 0;
+    worldUniforms.uLavaGlow.value = 1;
+    scene.environmentIntensity = .58;
+    for (const key of ['uBlind', 'uStuck', 'uLowHp', 'uRed', 'uGreen', 'uDowned', 'uFlash', 'uEruption']) {
+      R.status.uniforms.get(key).value = 0;
+    }
     menuLineup = [{ look, team: 'A', name: 'You' }, { look: KITS[0], team: 'B', name: '' }, { look: KITS[1], team: 'A', name: '' }, { look: KITS[3], team: 'B', name: '' }];
     PL.ensure(menuLineup, [0, 1, 0, 1], 0, { heroHigh: true });
-    R.setDof(true, new THREE.Vector3(0.5, A.altar.y + 1.25, 1.6), 1.2);
+    R.setDof(true, new THREE.Vector3(0.5, A.altar.y + 1.25, 1.75), 1.7);
     store.set({ screen: 'menu', lobby: null, preround: null, results: null, final: null, cinematic: false, hudMode: 'none' });
-    input.enabled = false; unlock();
+    input.enabled = false; input.reset(); unlock();
   }
   function setLobbyScene() {
     mode = 'lobby'; finalShown = false;
     store.set({ screen: 'lobby', preround: null, results: null, final: null, cinematic: false, hudMode: 'none', overlay: null });
-    input.enabled = false; unlock();
+    input.enabled = false; input.reset(); unlock();
     R.setDof(true, new THREE.Vector3(0, A.altar.y + 1.1, 0.6), 4);
   }
 
   // ---------------- actions for the UI ----------------
   Object.assign(actions, {
     sound: (n) => { audio.unlock(); audio.play(n === 'ui' ? 'ui' : n); },
-    overlay: (o) => { store.set({ overlay: o }); if (!o && mode === 'match' && !touch) canvas.requestPointerLock?.(); },
+    overlay: (o) => { if (o) input.reset(); store.set({ overlay: o }); if (!o && mode === 'match' && !touch) canvas.requestPointerLock?.(); },
     quickPlay: () => { audio.unlock(); startSession('solo', true, prefs.name || 'You'); },
     openJoin: (create) => store.set({ connecting: { create, info: '', busy: false } }),
     cancelConnect: () => { if (S) leaveSession(true); store.set({ connecting: null }); },
@@ -164,7 +174,8 @@ export function mountGame() {
     backToRoom: () => { if (S?.mode === 'solo') S.autoStarted = false; S?.send({ k: 'lobby' }); },
     setPref: (k, v) => {
       prefs = { ...prefs, [k]: v }; save('prefs2', prefs); store.set({ prefs });
-      if (k === 'quality') R.setQuality(v);
+      if (k === 'quality' && R.quality !== v) R.setQuality(v);
+      if (k === 'adaptive') R.setAdaptive(v);
       if (k === 'shake') cam.shakeOn = v;
       audio.setVolumes();
     },
@@ -217,13 +228,14 @@ export function mountGame() {
     }
     if (m.k === 'state') onState(m);
   }
-  let lobbyLineup = [], lobbyReady = [];
+  let lobbyLineup = [], lobbyReady = [], lastLineup, lastQuality;
 
   function onState(m) {
     const T = S.table, M = S.view;
     if (!T || !M) return;
     if (S.newRound) {
       S.newRound = false;
+      lastLineup = null;
       mode = 'match'; finalShown = false; cine = null; hud.reset();
       store.set({ screen: 'match', results: null, final: null, overlay: null });
       input.enabled = true;
@@ -232,10 +244,14 @@ export function mountGame() {
       R.setDof(false);
     }
     // Roles can change mid-round (Eruption), so keep rigs in sync.
-    const lineup = T.lineup.map((l) => ({ look: l.look, team: l.team, name: l.name, bot: l.bot }));
-    PL.ensure(lineup, M.frames.map((f) => f.role), S.me);
-    const f = M.frames[S.me];
-    if (f) store.set((s) => (s.hudMode === ['stealer', 'protector', 'hunter'][f.role] ? {} : { hudMode: ['stealer', 'protector', 'hunter'][f.role] }));
+    if (lastLineup !== T.lineup || lastQuality !== R.quality || M.frames.some((f, i) => f.role !== PL.list[i]?.role)) {
+      PL.ensure(T.lineup, M.frames.map((f) => f.role), S.me);
+      lastLineup = T.lineup;
+      lastQuality = R.quality;
+    }
+    const role = M.frames[S.me]?.role;
+    const hudMode = ['stealer', 'protector', 'hunter'][role];
+    if (hudMode && hudMode !== store.get().hudMode) store.set({ hudMode });
     handleEvents(M.events, M);
     if (M.phase !== PHASE.PRE && store.get().preround) store.set({ preround: null });
     if (M.phase !== lastPhase) onPhase(M.phase, lastPhase, M);
@@ -250,12 +266,12 @@ export function mountGame() {
     const me = M.frames[S.me], team = S.table.lineup[S.me]?.team;
     if (ph === PHASE.PRE) {
       eruption = 0; skyUniforms.uEruption.value = 0; worldUniforms.uLavaGlow.value = 1; worldUniforms.uAsh.value = 0;
-      if (prev !== -1 || true) { envRT = skyEnvironment(R.renderer, envRT); scene.environment = envRT.texture; }
+      scene.environmentIntensity = .58;
       const p = S.view.frames[S.me];
       cam.snap(p, p.facing);
     }
     if (ph === PHASE.HEIST) {
-      const p = S.pred.mv; cam.snap(p, p.facing); cam.pitch = -0.15;
+      const p = S.pred.mv; cam.snap(p, p.facing); cam.pitch = -0.12;
       hud.announce(me.role === ROLE.STEALER ? 'Steal the eggs!' : 'Guard the nest!', M.suddenDeath ? 'Sudden death' : '');
       audio.say(me.role === ROLE.STEALER ? 'Steal the eggs!' : 'Guard the nest!');
       store.set({ preround: null });
@@ -284,7 +300,7 @@ export function mountGame() {
     const t = window.__egg?.cineT ?? (performance.now() - cine.t0) / 1000, L = CONFIG.match.eruptionSec;
     eruption = Math.min(1, t / 3);
     skyUniforms.uEruption.value = eruption; worldUniforms.uLavaGlow.value = 1 + eruption * 0.8; worldUniforms.uAsh.value = eruption;
-    if (t > 2.4 && !cine.env) { cine.env = true; envRT = skyEnvironment(R.renderer, envRT); scene.environment = envRT.texture; }
+    scene.environmentIntensity = .58 - .23 * eruption;
     let pos, look, focus = 4;
     if (t < 2.6) { // wide: caldera + volcano
       const k = t / 2.6; pos = new THREE.Vector3(48 - k * 6, 26 + k * 4, 42); look = new THREE.Vector3(-60, 30, -110); focus = 60;
@@ -472,8 +488,10 @@ export function mountGame() {
     else if (mode === 'lobby') views = lobbyFrame(dt);
     else if (mode === 'final') views = finalFrame(dt);
     else if (mode === 'match' && S?.view) views = matchFrame(dt);
-    updateFx(F, mode === 'match' ? fxView() : null, dt, fxOpts);
+    if (mode !== 'match') camera.updateMatrixWorld();
     if (views) PL.update(views, { fx: F, onStep, occluded, realShadows: R.preset.shadow > 0, t: time, dt, me: mode === 'match' ? S?.me : -1, myTeam: mode === 'match' ? teamOf(S?.me) : null, camera, eruption: 1, emotes, phase: S?.view?.phase, menu: mode !== 'match', aiming, noTags: mode !== 'match' || !!cine, hidden: (i) => mode === 'menu' && i >= menuLineup.length });
+    fxOpts.menu = mode === 'menu';
+    updateFx(F, mode === 'match' && S?.view ? fxView() : null, dt, fxOpts);
     F.ambient(camera.position, dt, mode === 'match' ? eruption : 0.15);
     F.braziers(W.braziers, dt);
     updateWorld(W, time, S?.view?.lava ?? CONFIG.arena.lava);
@@ -502,7 +520,7 @@ export function mountGame() {
   }
   let nextBeat = 0;
   const fxOpts = {
-    camPos: camera.position,
+    canvas, camPos: camera.position,
     me: -1, localShots: true, raycast: rayCb,
     eggAnchor: (seat) => PL.eggAnchor(seat),
     onLocalImpact: (L) => { localImpacts.push({ x: L.mesh.position.x, y: L.mesh.position.y, z: L.mesh.position.z, t: performance.now() }); while (localImpacts.length > 12) localImpacts.shift(); audio.play(['splat', 'smokeBurst', 'emberHit'][L.type], L.mesh.position); },
@@ -511,10 +529,11 @@ export function mountGame() {
 
   function menuFrame(dt) {
     // Close hero shot: the camera drifts on a slow arc, hero framed on the right third.
-    const hero = new THREE.Vector3(0.5, A.altar.y, 1.6), a = 0.35 + Math.sin(time * 0.07) * 0.32, r = 3.7 + Math.sin(time * 0.11) * 0.2;
-    camera.position.set(hero.x + Math.sin(a) * r, hero.y + 1.55 + Math.sin(time * 0.3) * 0.05, hero.z + Math.cos(a) * r);
+    const hero = new THREE.Vector3(0.5, A.altar.y, 1.6), a = 0.35 + Math.sin(time * 0.07) * 0.32, r = (camera.aspect < .95 ? 4.5 : 3.57) + Math.sin(time * 0.11) * 0.2;
+    camera.position.set(hero.x + Math.sin(a) * r, hero.y + 1.24 + Math.sin(time * 0.3) * 0.05, hero.z + Math.cos(a) * r);
     const side = new THREE.Vector3(-Math.cos(a), 0, Math.sin(a));
-    camera.lookAt(hero.x + side.x * 1.15, hero.y + 1.22, hero.z + side.z * 1.15);
+    const offset = camera.aspect < .95 ? .04 : Math.min(1.19, camera.aspect * .65);
+    camera.lookAt(hero.x + side.x * offset, hero.y + (camera.aspect < .95 ? .77 : 1.1), hero.z + side.z * offset);
     if (camera.fov !== 42) { camera.fov = 42; camera.updateProjectionMatrix(); }
     const spots = [[0.5, 1.6, 0.3], [-1.4, -0.4, 0.8], [1.8, -1.2, -0.6], [-0.6, -2.4, 2.6]];
     return menuLineup.map((l, i) => ({ x: spots[i][0], y: A.altar.y, z: spots[i][1], facing: Math.atan2(camera.position.x - spots[i][0], camera.position.z - spots[i][1]) * 0.6 + spots[i][2] * 0.4, vx: 0, vz: 0, vy: 0, grounded: true, life: 0, role: i % 2, weapon: 0, act: 0, egg: i === 0 ? 0 : -1, yaw: 0, pitch: 0, flags: 1 }));
@@ -552,13 +571,13 @@ export function mountGame() {
     const M = S.view, me = S.me, f = M.frames[me];
     if (!f) return null;
     // Own prediction at a fixed 60 Hz; remote players interpolated 100 ms back.
-    const controlling = !store.get().overlay && !cine && (touch || input.locked || true);
-    input.enabled = controlling && !cine;
+    const controlling = !store.get().overlay && !cine;
+    input.enabled = controlling;
     predict(S, dt, (c) => input.sample(c), onPredictStep);
     const views = interpolate(S, dt) || M.frames;
     lastViews = views;
     const self = selfRender(S), pmv = S.pred.mv;
-    views[me] = { ...f, x: self.x, y: self.y, z: self.z, facing: self.facing, vx: pmv.vx, vy: pmv.vy, vz: pmv.vz, grounded: pmv.grounded, sprint: pmv.sprinting, dash: pmv.dashT > 0, mantle: pmv.mantleT > 0, ground: pmv.ground, yaw: cam.yaw, pitch: cam.pitch, weapon: f.role === ROLE.STEALER ? input.weapon : f.weapon };
+    views[me] = { ...f, x: self.x, y: self.y, z: self.z, facing: self.facing, vx: pmv.vx, vy: pmv.vy, vz: pmv.vz, grounded: pmv.grounded, sprint: pmv.sprinting, dash: pmv.dashT > 0, mantle: pmv.mantleT > 0, mantleProgress: 1 - pmv.mantleT / (pmv.mantleLen || 1), ground: pmv.ground, yaw: cam.yaw, pitch: cam.pitch, weapon: f.role === ROLE.STEALER ? input.weapon : f.weapon };
     // Status overlays → post shader.
     const st = R.status.uniforms, priv = S.private;
     const P2 = M.phase === PHASE.ESCAPE, stealer = f.role === ROLE.STEALER;
@@ -600,7 +619,7 @@ export function mountGame() {
         F.add.spawn(camera.position.x + d.x * 3 + d.z * r, camera.position.y - 0.5 + Math.random(), camera.position.z + d.z * 3 - d.x * r, -d.x * 14, 0, -d.z * 14, 0.18, 0.05, 1.4, 1.4, 1.5, 0.4, { drag: 0 });
       }
     }
-    lastFireB = input.sample({}).b;
+    lastFireB = input.sample({}, false).b;
     // Hunter heat shimmer particles.
     views.forEach((v, i) => { if (v.role === ROLE.HUNTER && v.life === LIFE.ALIVE) fxEvent.heat(F, v, dt); });
     // Extraction hum + music.
@@ -613,13 +632,14 @@ export function mountGame() {
     // Pings expire.
     for (let i = pings.length - 1; i >= 0; i--) if (performance.now() > pings[i].until) pings.splice(i, 1);
     // HUD.
+    camera.updateMatrixWorld();
     const project = (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera); return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight, on: v.z < 1 }; };
     const age = priv ? (performance.now() - priv.recvAt) / 1000 : 0;
     const cd = priv ? Object.fromEntries(Object.entries(priv.cd).map(([k, v]) => [k, Math.max(0, v - age, localCd[k] || 0)])) : null;
     hud.update({
       M, me, priv, cd, self, selfMv: pmv, camYaw: cam.yaw, project, frames: views, weapon: input.weapon, pings,
       teams: S.table.lineup.map((l) => l.team), names: S.table.lineup.map((l) => l.name), myTeam: teamOf(me),
-      fps: R.fps, latency: S.latency, mode: S.mode, showFps: prefs.fps, scoreboard: store.get().scoreboard,
+      fps: R.fps, scale: R.scale, latency: S.latency, mode: S.mode, showFps: prefs.fps, scoreboard: store.get().scoreboard,
       spectating: spectateSeat >= 0 ? S.table.lineup[spectateSeat]?.name : '',
     });
     emotes.length = 0;
@@ -666,7 +686,7 @@ export function mountGame() {
     removeEventListener('resize', onResize); removeEventListener('keydown', onEsc);
     input.dispose(); audio.dispose();
     if (S) try { S.close(false); } catch { /* ignore */ }
-    R.composer?.dispose(); R.renderer.dispose();
+    envRT.dispose(); R.composer?.dispose(); R.renderer.dispose();
   };
   void mix; void wrap; void muzzle; void selfPlayer; void EGG; void TEAM_COLORS;
 }

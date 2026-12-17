@@ -1,9 +1,10 @@
 # Credits and licenses
 
-Every asset the game ships or loads is listed here. There are **no downloaded models,
-textures, HDRIs, animations or audio files** in this build: they are generated at runtime
-by the game's own code (see "Generated in-game" below), so they carry this project's own
-license. External pieces are fonts and code libraries only.
+The original Blender meshes, procedural materials, animation and sound are this project's own work. The game loads the bundled `caldera.glb` from the same origin. The editable Blender file is excluded from the web build.
+
+## Blender collection
+
+[tools/forge.py](../tools/forge.py) builds [caldera.blend](caldera.blend) and [caldera.glb](caldera.glb) in Blender 4.3. The 23 meshes include character equipment, four weapons, the Sunbird egg, the extraction skyship, a vault chest, altar decorations, bridge beacons and watchtowers. [Rendering notes](../docs/rendering.md) describe the export.
 
 ## Fonts (bundled)
 | Asset | Source | License |
@@ -21,15 +22,16 @@ package (`node_modules/@fontsource/*/LICENSE`).
 | three.js | 0.180.0 | MIT |
 | postprocessing (pmndrs) | 6.39.6 | Zlib |
 | n8ao (ambient occlusion) | 2.1.1 | ISC |
-| PeerJS (unchanged v1 multiplayer transport) | 1.5.5 | MIT |
+| PeerJS (multiplayer transport) | 1.5.5 | MIT |
 | React / React DOM | 18.3.1 | MIT |
 | Vite + @vitejs/plugin-react (build only) | 5.4 / 4.7 | MIT |
+| Playwright (browser tests only) | 1.62.1 | Apache-2.0 |
 
 ## Generated in-game (this project's own work)
 | What | Where |
 |---|---|
-| Characters: the v1 procedural 3D humanoids (same build and customisation), baked to skinned meshes, plus role gear (masks, harness, armour, capes) | `src/client/characterModel.js` |
-| Guns, eggs, skyship, crates, ropes, bridges, islands, ruins, volcano, caldera rim | `src/client/players.js`, `fx.js`, `world.js`, `lavaSky.js` |
+| Customisable faces, skeletal binding of Blender equipment, action and cloth animation | `src/client/characterModel.js` |
+| Ropes, bridges, islands, ruins, volcano, caldera rim and placement of Blender props | `src/client/players.js`, `fx.js`, `world.js`, `lavaSky.js` |
 | PBR rock, carved stone and wood textures (albedo, normal, roughness, AO), baked on the GPU at load | `src/client/materials.js` |
 | Lava, sky and environment lighting (procedural "HDRI" rendered to a PMREM cube) | `src/client/lavaSky.js` |
 | Particles, smoke, embers, zone domes, tractor beam | `src/client/fx.js` |

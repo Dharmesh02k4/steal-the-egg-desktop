@@ -1,6 +1,7 @@
 // Arena visuals built from the same primitives as collision (shared/arena.js), merged per material.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { instances, prop, instanceCuller } from './collection.js';
 import { arena } from '../shared/arena.js';
 import { CONFIG } from '../shared/game.config.ts';
 import { surfaceMaterial, worldUniforms } from './materials.js';
@@ -54,7 +55,6 @@ class Buckets {
     this.map.get(key).push(geo);
   }
   build(materials, parent) {
-    let tris = 0;
     for (const [key, list] of this.map) {
       const geo = mergeGeometries(list, false);
       list.forEach((g) => g.dispose());
@@ -63,15 +63,13 @@ class Buckets {
       m.castShadow = key !== 'glow' && key !== 'rope'; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix();
       m.name = key;
       parent.add(m);
-      tris += geo.attributes.position.count / 3;
     }
-    return tris;
   }
 }
 
 // Rock column: flat walkable top that matches the collision radius, rough flanks that taper into the lava.
 function rockColumn(r, top, bottom, seed, segs = 48, taper = 0.45) {
-  const h = top - bottom, geo = new THREE.CylinderGeometry(r, r * taper, h, segs, Math.max(6, Math.round(h / 1.2)), false);
+  const h = top - bottom, geo = new THREE.CylinderGeometry(r, r * taper, h, segs, Math.max(3, Math.round(h / 2.5)), false);
   geo.translate(0, bottom + h / 2, 0);
   const p = geo.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
@@ -97,7 +95,7 @@ function rockColumn(r, top, bottom, seed, segs = 48, taper = 0.45) {
 }
 function boulderGeo(r, h, seed) {
   // Shared vertices so displacement stays watertight and normals are smooth.
-  const g = mergeVertices(new THREE.IcosahedronGeometry(1, 3).deleteAttribute('normal').deleteAttribute('uv')), p = g.attributes.position, v = new THREE.Vector3();
+  const g = mergeVertices(new THREE.IcosahedronGeometry(1, 2).deleteAttribute('normal').deleteAttribute('uv')), p = g.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const n = N3(v.x * 1.7 + seed, v.y * 1.7, v.z * 1.7) + N3(v.x * 5 + seed, v.y * 5, v.z * 5) * 0.25;
@@ -125,13 +123,42 @@ function chipBox(w, h, d, seed, chip = 0.06, segs = [6, 2, 6]) {
   return g;
 }
 
+// Static contact shadows for the ground plane. Bake once from the same solid
+// footprints as collision, including Low where no shadow map is available.
+function contactMap(solids) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 768;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, 768, 768);
+  ctx.setTransform(6, 0, 0, 6, 384, 384);
+  for (const s of solids) {
+    if (!['crate', 'pillar', 'bridgePillar', 'pedestal', 'boulder', 'ruin', 'rail', 'stairs'].includes(s.kind)) continue;
+    ctx.save();
+    ctx.translate(s.x, s.z);
+    ctx.rotate(-s.rot || 0);
+    ctx.scale((s.hx ?? s.r) + .7, (s.hz ?? s.r) + .7);
+    const shade = ctx.createRadialGradient(0, 0, .15, 0, 0, 1);
+    shade.addColorStop(0, '#383838');
+    shade.addColorStop(.56, '#777');
+    shade.addColorStop(1, 'rgba(120,120,120,0)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.flipY = false;
+  return map;
+}
+
 export function buildWorld(R, tex) {
   const A = arena(), root = new THREE.Group(), B = new Buckets();
+  tex.contact = contactMap(A.solids);
   const mats = {
     rock: surfaceMaterial(tex, { kind: 'rock', scale: 0.22, ash: 0.32 }),
     darkRock: surfaceMaterial(tex, { kind: 'rock', scale: 0.12, ash: 0.15, tint: 0x9a8f88 }),
-    brick: surfaceMaterial(tex, { kind: 'brick', space: 'local', scale: 0.3, ash: 0.3, cracks: 0.4, tint: 0x8c8178 }),
-    paving: surfaceMaterial(tex, { kind: 'brick', space: 'local', scale: 0.2, ash: 0.25, cracks: 0.2, tint: 0x948a82 }),
+    brick: surfaceMaterial(tex, { kind: 'brick', space: 'local', scale: 0.3, ash: 0.3, cracks: 0.4, tint: 0x777483 }),
+    paving: surfaceMaterial(tex, { kind: 'brick', space: 'local', scale: 0.2, ash: 0.25, cracks: 0.2, tint: 0x7f8196 }),
     wood: surfaceMaterial(tex, { kind: 'wood', space: 'local', scale: 0.45, cracks: 0, glow: 0.7, sway: true }),
     crate: surfaceMaterial(tex, { kind: 'wood', space: 'local', scale: 0.55, cracks: 0, glow: 0.8 }),
     metal: new THREE.MeshStandardMaterial({ color: 0x2b2826, roughness: 0.45, metalness: 1 }),
@@ -141,13 +168,13 @@ export function buildWorld(R, tex) {
   };
   mats.metal.envMapIntensity = 0.6;
   const rand = mulberry(5);
-  const lights = [], braziers = [], vents = [], pedestals = [];
+  const chests = [], braziers = [], vents = [], pedestals = [];
 
   for (const s of A.solids) {
     if (s.invisible) continue;
     switch (s.kind) {
       case 'island': case 'stone': case 'ledge': {
-        const segs = s.r > 12 ? 96 : s.r > 4 ? 48 : 20;
+        const segs = s.r > 12 ? 64 : s.r > 4 ? 32 : 12;
         B.add('rock', rockColumn(s.r, s.top, s.kind === 'island' ? -7 : s.bottom === -9 ? -5 : s.bottom, s.seed || 1, segs, s.kind === 'island' ? 0.4 : 0.55), { x: s.x, z: s.z });
         break;
       }
@@ -161,7 +188,7 @@ export function buildWorld(R, tex) {
         const h = s.top - s.bottom, g = new THREE.CylinderGeometry(s.r, s.r * 1.03, h, 96, 2);
         g.translate(0, s.bottom + h / 2, 0);
         B.add('brick', g, { x: s.x, z: s.z, local: true });
-        const lip = new THREE.TorusGeometry(s.r - 0.06, 0.07, 6, 96); lip.rotateX(Math.PI / 2); lip.translate(0, s.top - 0.07, 0);
+        const lip = new THREE.TorusGeometry(s.r - 0.06, 0.07, 4, 64); lip.rotateX(Math.PI / 2); lip.translate(0, s.top - 0.07, 0);
         B.add('paving', lip, { x: s.x, z: s.z, local: true });
         if (s.kind === 'altar') {
           const band = new THREE.CylinderGeometry(s.r + 0.02, s.r + 0.02, 0.12, 96, 1, true); band.translate(0, s.top - 0.75, 0);
@@ -179,18 +206,14 @@ export function buildWorld(R, tex) {
         }
         break;
       }
-      case 'pedestal': {
-        const g = new THREE.CylinderGeometry(s.r * 0.85, s.r, s.top - s.bottom, 24); g.translate(0, (s.top + s.bottom) / 2, 0);
-        B.add('brick', g, { x: s.x, z: s.z, local: true });
-        const cap = new THREE.CylinderGeometry(s.r * 0.78, s.r * 0.78, 0.04, 24); cap.translate(0, s.top + 0.005, 0);
-        B.add('gold', cap, { x: s.x, z: s.z });
-        const rune = new THREE.RingGeometry(s.r * 0.5, s.r * 0.58, 32); rune.rotateX(-Math.PI / 2); rune.translate(0, s.top + 0.03, 0);
-        B.add('glow', rune, { x: s.x, z: s.z });
-        pedestals.push(s);
+      case 'pedestal':
+        pedestals.push({ x: s.x, y: s.top - .3, z: s.z, scale: s.r / .34, height: 1 });
         break;
-      }
+      case 'bridgePillar':
+        braziers.push({ x: s.x, y: s.top + .1, z: s.z });
+        break;
       case 'boulder': B.add('rock', boulderGeo(s.r * 1.05, s.top - G + 0.4, s.seed), { x: s.x, y: G - 0.4, z: s.z }); break;
-      case 'pillar': case 'bridgePillar': {
+      case 'pillar': {
         const h = s.top - s.bottom, g = new THREE.CylinderGeometry(s.r * 0.92, s.r, h, s.kind === 'pillar' ? 16 : 12, 4);
         const p = g.attributes.position;
         for (let i = 0; i < p.count; i++) {
@@ -201,34 +224,20 @@ export function buildWorld(R, tex) {
         }
         g.computeVertexNormals(); g.translate(0, s.bottom + h / 2, 0);
         B.add('brick', g, { x: s.x, z: s.z, local: true });
-        if (s.kind === 'bridgePillar') {
-          const bowl = new THREE.CylinderGeometry(0.5, 0.25, 0.35, 16, 1, true); bowl.translate(0, s.top + 0.12, 0);
-          B.add('metal', bowl, { x: s.x, z: s.z });
-          const coals = new THREE.CylinderGeometry(0.42, 0.42, 0.05, 16); coals.translate(0, s.top + 0.22, 0);
-          B.add('glow', coals, { x: s.x, z: s.z });
-          braziers.push({ x: s.x, y: s.top + 0.35, z: s.z });
-        }
         break;
       }
       case 'vaultDeck': {
         const h = s.top - s.bottom, g = chipBox(s.hx * 2, 1.2, s.hz * 2, s.seed, 0.25, [8, 1, 8]);
         g.translate(0, s.top - 0.6, 0);
         B.add('paving', g, { x: s.x, z: s.z, rot: s.rot, local: true });
-        const under = rockColumn(Math.hypot(s.hx, s.hz) * 0.82, s.top - 1.1, -7, s.seed, 48, 0.35);
+        const under = rockColumn(Math.hypot(s.hx, s.hz) * 0.82, s.top - 1.1, -7, s.seed, 28, 0.35);
         B.add('rock', under, { x: s.x, z: s.z });
         void h;
         break;
       }
-      case 'crate': {
-        const w = s.hx * 2, h = s.top - s.bottom;
-        const g = chipBox(w, h, w, s.id, 0.02, [1, 1, 1]); g.translate(0, s.bottom + h / 2, 0);
-        B.add('crate', g, { x: s.x, z: s.z, rot: s.rot, local: true });
-        for (const y of [0.12, h - 0.12]) {
-          const band = new THREE.BoxGeometry(w + 0.04, 0.07, w + 0.04); band.translate(0, s.bottom + y, 0);
-          B.add('metal', band, { x: s.x, z: s.z, rot: s.rot });
-        }
+      case 'crate':
+        chests.push({ x: s.x, y: G, z: s.z, scale: s.hx, yaw: s.rot });
         break;
-      }
       case 'ruin': {
         const h = s.top - s.bottom, g = chipBox(s.hx * 2, h, s.hz * 2, s.seed, 0.12, [6, 4, 2]);
         const p = g.attributes.position;
@@ -239,10 +248,15 @@ export function buildWorld(R, tex) {
       }
       case 'bridge': {
         const len = s.hz * 2, w = s.hx * 2;
-        const deck = chipBox(w, 0.5, len, s.seed, 0.12, [8, 1, 40]); deck.translate(0, s.top - 0.25, 0);
+        const deck = chipBox(w, 0.5, len, s.seed, 0.12, [3, 1, 16]); deck.translate(0, s.top - 0.25, 0);
         B.add('paving', deck, { x: s.x, z: s.z, rot: s.rot, local: true });
+        for (const side of [-1, 1]) {
+          const inlay = new THREE.BoxGeometry(.075, .022, len - 1.2);
+          inlay.translate(side * (s.hx - .52), s.top, 0);
+          B.add('gold', inlay, { x: s.x, z: s.z, rot: s.rot });
+        }
         // Arch underneath: deep at the abutments, slender at mid-span.
-        const arch = new THREE.BoxGeometry(w * 0.86, 1, len, 2, 1, 32), p = arch.attributes.position;
+        const arch = new THREE.BoxGeometry(w * 0.86, 1, len, 1, 1, 16), p = arch.attributes.position;
         for (let i = 0; i < p.count; i++) {
           const t = (p.getZ(i) + len / 2) / len, y = p.getY(i);
           const bottom = -(0.5 + 3.2 * Math.pow(1 - Math.sin(Math.PI * t), 1.6));
@@ -257,7 +271,7 @@ export function buildWorld(R, tex) {
         const rail = chipBox(0.32, 0.14, len, s.id, 0.03, [1, 1, 12]); rail.translate(0, s.top - 0.07, 0);
         B.add('brick', rail, { x: s.x, z: s.z, rot: s.rot, local: true });
         for (let i = 0; i <= posts; i++) {
-          const post = new THREE.CylinderGeometry(0.09, 0.12, 0.5, 8); post.translate(0, s.top - 0.39, -len / 2 + (i * len) / posts);
+          const post = new THREE.CylinderGeometry(0.09, 0.12, 0.5, 6, 1, true); post.translate(0, s.top - 0.39, -len / 2 + (i * len) / posts);
           B.add('brick', post, { x: s.x, z: s.z, rot: s.rot, local: true });
         }
         break;
@@ -291,12 +305,12 @@ export function buildWorld(R, tex) {
       for (const hgt of [1.0, 0.5]) {
         const pts = [];
         for (let k = 0; k <= 24; k++) { const t = k / 24; pts.push(new THREE.Vector3(side * 1.12, G + hgt - Math.sin(Math.PI * t) * 0.28, -len / 2 + t * len)); }
-        const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, hgt > 0.8 ? 0.035 : 0.025, 4, false);
+        const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, hgt > 0.8 ? 0.035 : 0.025, 4, false);
         B.add('rope', tube, { x: cx, z: cz, rot, local: true, sway });
       }
       for (let k = 1; k < Math.floor(len / 1.3); k++) {
         const t = (k * 1.3) / len, sag = Math.sin(Math.PI * t) * 0.28;
-        const v = new THREE.CylinderGeometry(0.015, 0.015, 1.0 - sag, 4); v.translate(side * 1.12, G + (1.0 - sag) / 2, -len / 2 + t * len);
+        const v = new THREE.CylinderGeometry(0.015, 0.015, 1.0 - sag, 3, 1, true); v.translate(side * 1.12, G + (1.0 - sag) / 2, -len / 2 + t * len);
         B.add('rope', v, { x: cx, z: cz, rot, local: true, sway });
       }
       for (const end of [-1, 1]) {
@@ -307,7 +321,7 @@ export function buildWorld(R, tex) {
   });
   // Geyser vents and vault circles.
   for (const isle of A.isles) {
-    const g = isle.geyser, ring = new THREE.TorusGeometry(1.25, 0.32, 8, 32); ring.rotateX(Math.PI / 2); ring.scale(1, 0.45, 1); ring.translate(0, G + 0.03, 0);
+    const g = isle.geyser, ring = new THREE.TorusGeometry(1.25, 0.32, 5, 20); ring.rotateX(Math.PI / 2); ring.scale(1, 0.45, 1); ring.translate(0, G + 0.03, 0);
     B.add('darkRock', ring, { x: g.x, z: g.z });
     const core = new THREE.CircleGeometry(1.0, 32); core.rotateX(-Math.PI / 2); core.translate(0, G + 0.02, 0);
     B.add('glow', core, { x: g.x, z: g.z });
@@ -321,13 +335,29 @@ export function buildWorld(R, tex) {
   }
   // Distant rock spires in the lava sea for depth.
   for (let i = 0; i < 26; i++) {
-    const a = rand() * Math.PI * 2, d = 72 + rand() * 80, r = 2 + rand() * 6;
-    B.add('rock', rockColumn(r, 1 + rand() * 9, -6, i * 13, 24, 0.5), { x: Math.cos(a) * d, z: Math.sin(a) * d });
+    const a = rand() * Math.PI * 2, d = 75 + rand() * 64, r = 4 + rand() * 7;
+    B.add('rock', rockColumn(r, 3 + rand() * 13, -6, i * 13, 10, 1.36), { x: Math.cos(a) * d, z: Math.sin(a) * d });
   }
-  const tris = B.build(mats, root);
+  B.build(mats, root);
+
+  instances(root, 'Chest', chests).castShadow = true;
+  instances(root, 'Plinth', pedestals).castShadow = true;
+  instances(root, 'Beacon', braziers.map(({ x, z }) => ({ x, y: G, z }))).castShadow = true;
+  const dial = prop('Dial');
+  dial.position.y = A.altar.y;
+  root.add(dial);
+
+  // Beyond the playable islands, face the watchtowers in toward the Nest.
+  const towers = Array.from({ length: 12 }, (_, i) => {
+    const a = i * Math.PI / 6, d = i % 3 ? 100 : 81;
+    return { x: Math.sin(a) * d, y: 4, z: Math.cos(a) * d, yaw: a + Math.PI, scale: i % 3 ? .74 : 1.35 };
+  });
+  instances(root, 'Watchtower', towers);
+  R.cullProps = instanceCuller(root.children.filter((o) => o.isInstancedMesh));
+
 
   // Scattered rubble on island tops (instanced).
-  const pebbleGeo = mergeVertices(new THREE.IcosahedronGeometry(1, 1).deleteAttribute('normal').deleteAttribute('uv'));
+  const pebbleGeo = mergeVertices(new THREE.IcosahedronGeometry(1, 0).deleteAttribute('normal').deleteAttribute('uv'));
   { const p = pebbleGeo.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.75 + N3(p.getX(i) * 2, p.getY(i) * 2, p.getZ(i) * 2) * 0.5; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); } pebbleGeo.computeVertexNormals(); }
   const pebbles = new THREE.InstancedMesh(pebbleGeo, mats.rock, 220);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
@@ -339,20 +369,27 @@ export function buildWorld(R, tex) {
     pos.set(x, s.top + k * 0.1, z); q.setFromEuler(new THREE.Euler(rand() * 0.6, rand() * 3, rand() * 0.6)); sc.set(k * (1 + rand()), k * 0.45, k * (0.8 + rand() * 0.5));
     m4.compose(pos, q, sc); pebbles.setMatrixAt(n++, m4);
   }
-  pebbles.castShadow = true; pebbles.receiveShadow = true;
+  pebbles.castShadow = false; pebbles.receiveShadow = true;
   root.add(pebbles);
-  R.onQualityWorld = (q) => { pebbles.visible = q.lod > 0; };
-  R.onQualityWorld(R.preset);
 
-  const lava = createLava(R.quality);
+  const lava = createLava(tex.flow);
   root.add(lava);
-  const sky = createSky();
+  const sky = createSky(tex.flow);
   root.add(sky);
-  const backdrop = createBackdrop(surfaceMaterial(tex, { kind: 'rock', scale: 0.05, ash: 0.1, cracks: 0, glow: 1.6 }));
+  const backdrop = createBackdrop(tex.flow);
   root.add(backdrop);
 
+  const terrain = root.children.filter((o) => o.material?.userData.terrain)
+    .map((mesh) => ({ mesh, material: mesh.material }));
+  R.onQualityWorld = (q) => {
+    pebbles.visible = q.lod > 0;
+    lava.material.uniforms.uWave.value = q.lod ? 1 : 0;
+    for (const { mesh, material } of terrain) {
+      mesh.material = q.lod ? material : material.userData.simple;
+    }
+  };
   R.scene.add(root);
-  return { root, lava, sky, mats, braziers, vents, pedestals, lights, triangles: tris + 220 * 80 };
+  return { root, lava, sky, mats, braziers, vents, pedestals };
 }
 
 export function updateWorld(W, t, lavaLevel) {

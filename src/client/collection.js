@@ -1,0 +1,98 @@
+// One Blender export, shared between the rig builder, props and equipment.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+const url = new URL('../../assets/caldera.glb', import.meta.url);
+
+const models = new Map();
+export async function loadCollection() {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('Caldera collection HTTP ' + response.status);
+  await parseCollection(await response.arrayBuffer());
+}
+
+export async function parseCollection(buffer) {
+  const { scene } = await new GLTFLoader().parseAsync(buffer, '');
+  scene.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const geo = obj.geometry;
+    geo.setAttribute('pbr', geo.getAttribute('_surface'));
+    geo.deleteAttribute('_surface');
+    models.set(obj.name, geo);
+  });
+}
+
+export function model(name) {
+  if (!models.has(name)) throw new Error('Missing Blender mesh ' + name);
+  return models.get(name);
+}
+
+// The shader reads the per-vertex finish, keeping gilding, enamel and lit inlays
+// in a single draw. Team dyes are resolved separately when binding a character.
+const finish = new THREE.MeshStandardMaterial({ vertexColors: true });
+finish.onBeforeCompile = (shader) => {
+  shader.vertexShader = 'attribute vec3 pbr; varying vec3 vFinish;\n' + shader.vertexShader
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = pbr;');
+  shader.fragmentShader = 'varying vec3 vFinish;\n' + shader.fragmentShader
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFinish.r;')
+    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.g;')
+    .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vFinish.b * diffuseColor.rgb;');
+};
+
+export function prop(name) {
+  const mesh = new THREE.Mesh(model(name), finish);
+  mesh.name = name;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+export function instances(parent, name, transforms) {
+  const batch = new THREE.InstancedMesh(model(name), finish, transforms.length);
+  const transform = new THREE.Object3D();
+  transforms.forEach(({ x, y, z, yaw = 0, scale = 1, height = scale }, i) => {
+    transform.position.set(x, y, z);
+    transform.rotation.y = yaw;
+    transform.scale.set(scale, height, scale);
+    transform.updateMatrix();
+    batch.setMatrixAt(i, transform.matrix);
+  });
+  batch.name = name;
+  batch.receiveShadow = true;
+  parent.add(batch);
+  return batch;
+}
+
+// Three culls an instanced mesh as a whole. For widely spaced props, compact
+// visible transforms into a prefix. Keep all shadow casters for the light pass.
+export function instanceCuller(batches) {
+  const frustum = new THREE.Frustum(), vp = new THREE.Matrix4();
+  const groups = batches.map((mesh) => {
+    mesh.computeBoundingSphere();
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const matrices = [], bounds = [];
+    for (let i = 0; i < mesh.count; i++) {
+      const matrix = new THREE.Matrix4();
+      mesh.getMatrixAt(i, matrix);
+      matrices.push(matrix);
+      bounds.push(mesh.geometry.boundingSphere.clone().applyMatrix4(matrix));
+    }
+    return { mesh, bounds, matrices, order: matrices.map((_, i) => i) };
+  });
+  return (camera, shadows) => {
+    vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(vp);
+    for (const { mesh, bounds, matrices, order } of groups) {
+      let n = 0;
+      for (let i = 0; i < matrices.length; i++) {
+        if (!(shadows && mesh.castShadow) && !frustum.intersectsSphere(bounds[i])) continue;
+        if (order[n] !== i) {
+          order[n] = i;
+          mesh.setMatrixAt(n, matrices[i]);
+          mesh.instanceMatrix.needsUpdate = true;
+        }
+        n++;
+      }
+      mesh.count = n;
+    }
+  };
+}

@@ -10,7 +10,7 @@ const TEAM = CONFIG.match.teamSize;
 // A connection has control of just one seat. Only this simulation may award eggs or points.
 // v2 keeps the v1 room lifecycle (join, resume tokens, lobby, ready, pause on disconnect,
 // rate limits, snapshots) and swaps the game simulation for the 4v4 Heist → Escape match.
-export function createRoom(code, send, drop, now = () => Date.now()) {
+export function createRoom(code, send, drop, now = () => Date.now(), { localOnly = false } = {}) {
   const { max, round, floor, min } = Math;
   const clamp = (x, a = 0, b = 1) => min(b, max(a, x));
   let phase = 'empty', roster = Array(SEATS).fill(null), handles = new Map(), serial = 0, epoch = 0, nextTick = now(), phaseEnd = 0, paused = 0, lastState = 0;
@@ -41,7 +41,7 @@ export function createRoom(code, send, drop, now = () => Date.now()) {
   }
   function all(data) { for (let s of roster) if (s?.id) send(s.id, data); }
   function reject(id, why) { send(id, { k: 'reject', why }); drop(id); }
-  function scrub() { for (let s of roster) if (s) { s.queue = []; s.last = idle(); s.seq = s.ack = 0; s.inputTime = 0; } }
+  function scrub() { for (let s of roster) if (s) { s.queue = []; s.lastCmd = idle(); s.seq = s.ack = 0; s.inputTime = 0; } }
 
   // Build the 4v4 lineup: people keep their team, bots fill every empty slot.
   function buildLineup() {
@@ -251,7 +251,9 @@ export function createRoom(code, send, drop, now = () => Date.now()) {
   function update() {
     let t = now(); if (phase === 'closed' || phase === 'empty') return;
     for (let [i, s] of roster.entries()) if (s) {
-      if (s.id && t - s.last > 6400) { let id = s.id; disconnect(id); drop(id); }
+      // Only the Quick Play worker owns a single seat for its entire lifetime.
+      // Its main thread may be compiling shaders or suspended in the background.
+      if (!localOnly && s.id && t - s.last > 6400) { let id = s.id; disconnect(id); drop(id); }
       if (!s.id && s.deadline && t >= s.deadline) {
         if (i === 0) { close('The host disconnected.'); return; }
         roster[i] = null;

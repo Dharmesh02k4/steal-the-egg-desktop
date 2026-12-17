@@ -3,6 +3,14 @@
 A 4v4 multiplayer browser game in a volcanic caldera. One mode: **Heist → Eruption → Escape**.
 Built with React + Vite + three.js, multiplayer over the original PeerJS rooms (no server needed).
 
+![Caldera Heist with Blender equipment and the Sunbird relic](docs/screenshots/caldera-menu.jpg)
+
+## Graphics and performance
+
+New touch players start on Low. Desktop starts on Low, Medium or High depending on CPU count and reported memory. Saved manual choices take priority. **Settings → Adaptive 3D resolution** adjusts only the 3D drawing buffer when frames run slowly. The HUD and touch controls stay at native resolution. **Show FPS** also displays the current scale relative to the preset limit. The pause button on touch devices opens the match menu.
+
+[See the Blender workflow, measurements and test instructions](docs/rendering.md).
+
 ## How a match works
 - **2 rounds, sides swap.** Team Obsidian steals first, then Team Jade. Bots fill every empty seat.
 - **Phase 1 · Heist (2:30).** Stealers spawn at a vault they pick, lift eggs from the Nest altar (hold **F**, 1.2 s)
@@ -38,7 +46,9 @@ Open http://localhost:5173 and press **Quick Play** (you + 7 bots), or **Create 
 npm test
 ```
 Covers the movement numbers from the spec (jump apex, distances, coyote, buffer, dash, mantle, stamina, slopes),
-status-effect rules, a full bot match (2 rounds, side swap, scoring), and client prediction against the room authority at 150 ms RTT.
+status-effect rules, a full bot match (2 rounds, side swap, scoring), client prediction at 150 ms RTT, room timeouts, the Blender export, animation poses and adaptive resolution.
+
+Run `npm run build` and `npm run test:render` for the Chromium gameplay checks and eight-player benchmark. See [browser setup](docs/rendering.md#reproduce).
 
 ### Test and debug flags
 | URL flag | Effect |
@@ -63,7 +73,7 @@ Vercel: push the repo and import it (Vite is auto-detected), or `npx vercel --pr
 | `src/shared/collision.js`, `movement.js` | Kinematic capsule controller (04): coyote, buffer, variable jump, apex hang, dash, mantle, knockback. |
 | `src/shared/match.js` | Authoritative match: phases, eggs, weapons, status effects, zones, extraction, hazards, scoring. |
 | `src/shared/bots.js` | Nav-graph bots with jump links; same input commands as players. |
-| `src/engine/transport.js` | v1 PeerJS / BroadcastChannel transport, moved verbatim (+ `?lag`). |
+| `src/engine/transport.js` | PeerJS / BroadcastChannel transport, local Quick Play authority and `?lag` simulation. |
 | `src/engine/createRoom.js`, `roomWorker.js` | v1 room lifecycle (join, tokens, lobby, pause, rate limits) running the v2 match. |
 | `src/client/*` | Renderer + post FX, procedural materials, world, lava/sky, characters, FX, camera, input, audio, HUD, session (prediction / interpolation), game controller. |
 | `src/ui/*` | React screens and HUD markup. |
@@ -71,22 +81,21 @@ Vercel: push the repo and import it (Vite is auto-detected), or `npx vercel --pr
 | `assets/CREDITS.md` | Asset sources and licenses. |
 
 ## Screenshots
+
+[Desktop Heist](docs/screenshots/caldera-heist.jpg) · [Mobile Heist](docs/screenshots/caldera-mobile.jpg) · [Eruption](docs/screenshots/caldera-eruption.jpg) · [Portrait menu](docs/screenshots/caldera-portrait.jpg)
+
+The numbered images below are from the previous art pass.
 `docs/screenshots/`: main menu, lobby, Phase 1 at the Nest, Gust/Smoke/Glue, the Eruption (wide + Hunters),
 Phase 2 on a rope bridge, extraction, round results, match results with MVPs, and the mobile HUD (portrait + landscape).
 They were captured in a headless software renderer, so they show the High preset without a GPU.
 
 ## Known issues and limits
-- **Performance is measured by budget, not FPS.** High: ~287k triangles in view and 86 draw calls per frame
-  (shadows + post included). FPS on real desktop and phone GPUs has not been measured yet.
-- **Mobile Low preset is ~260k triangles**, above the 150k budget. Characters are ~19k triangles each (the v1 model).
-- **Characters keep the v1 stylised 3D look by request.** They are upgraded (PBR, rim light, gear, Hunter embers),
-  not replaced with realistic scanned humanoids. No foot IK on slopes (the arena's ramps are shallow).
-- **No KTX2 / meshopt / Draco**: nothing is downloaded. Textures and meshes are generated at load, so there is
-  nothing to compress.
-- **Cross-device WebRTC was not exercised in this build's tests**, because the PeerJS broker was unreachable from the test
-  sandbox. The two-tab BroadcastChannel path and the room protocol were tested; the transport code is unchanged from v1.
+- **Hardware coverage.** Geometry budgets and browser flows are checked in software-rendered Chromium. Real device frame times, battery use and thermal throttling still need hardware testing.
+- **Character rendering.** Faces use the existing customization system. The new Blender kit uses joint-driven cloth and procedural animation. Foot placement on slopes has no terrain IK.
+- **Assets.** The game downloads one local GLB of roughly 770 KiB. Rigging happens in the browser. A failed asset request displays a loading error.
+- **Network testing.** The suite simulates 150 ms round-trip latency and online timeouts. Cross-device WebRTC remains unverified in this build.
 - **Bots:** Easy and Normal bots use bridges only. Hard bots also use the stepping stones and sometimes fall in.
-- **Host tab:** as in v1, if the host tab is frozen for more than 6.4 s, the room drops the host's seat.
+- **Host tab:** online rooms time out inactive connections after 6.4 s. Local Quick Play survives a stalled renderer, although the simulation can keep ticking.
 - Not built: Decoy Gun (alternative), rope-bridge snap ("Could"). Snare Net is implemented but off
   (`CONFIG.protector.snareNet.enabled`).
 - 01-core-gameplay, 07-roadmap and the spec README were not provided. Rules they would define (scoring, zone

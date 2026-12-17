@@ -32,7 +32,7 @@ test('roles: team A steals first; protectors become Hunters at the Eruption', ()
 
 test('a full bot match runs: 2 rounds, side swap, scoring, final result', () => {
   let T = 1e6; const out = [];
-  const room = createRoom('TESTAA', (to, m) => out.push(m), () => {}, () => T);
+  const room = createRoom('TESTAA', (to, m) => out.push(m), () => {}, () => T, { localOnly: true });
   room.input('self', { k: 'hello', v: ROOM_VERSION, code: 'TESTAA', create: true, name: 'Host', solo: true });
   room.input('self', { k: 'start' });
   const phases = new Set(), stealers = new Set();

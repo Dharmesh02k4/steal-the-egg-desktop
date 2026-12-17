@@ -153,8 +153,11 @@ export function createHud() {
       d.el.style.opacity = String((d.until - now) / 1100);
       return true;
     });
-    set('netTag', 'text', (ctx.mode === 'solo' ? 'Solo' : ctx.latency + ' ms') + (ctx.showFps ? ' · ' + Math.round(ctx.fps) + ' fps' : ''));
-    drawMinimap(ctx);
+    set('netTag', 'text', (ctx.mode === 'solo' ? 'Solo' : ctx.latency + ' ms') + (ctx.showFps ? ' · ' + Math.round(ctx.fps) + ' fps · ' + Math.round(ctx.scale * 100) + '%' : ''));
+    if (!H.nextMap || performance.now() >= H.nextMap) {
+      drawMinimap(ctx);
+      H.nextMap = performance.now() + 50;
+    }
     if (ctx.scoreboard) drawScoreboard(ctx);
     set('scoreboard', 'show', !!ctx.scoreboard);
   };

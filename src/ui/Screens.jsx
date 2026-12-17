@@ -210,6 +210,7 @@ export function Settings() {
         <div>
           <h4>Graphics</h4>
           {seg('quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']])}
+          <label className="chk"><input type="checkbox" checked={prefs.adaptive} onChange={(e) => set('adaptive', e.target.checked)} />Adaptive 3D resolution</label>
           <label className="chk"><input type="checkbox" checked={prefs.colorblind} onChange={(e) => set('colorblind', e.target.checked)} />Colorblind patterns (zones)</label>
           <label className="chk"><input type="checkbox" checked={prefs.shake} onChange={(e) => set('shake', e.target.checked)} />Screen shake</label>
           <label className="chk"><input type="checkbox" checked={prefs.fps} onChange={(e) => set('fps', e.target.checked)} />Show FPS</label>

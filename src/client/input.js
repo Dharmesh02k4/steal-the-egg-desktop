@@ -25,7 +25,17 @@ export function createInput(canvas, cam, opts) {
     opts.onKey?.(e.code, true);
   });
   on(window, 'keyup', (e) => { I.keys.delete(e.code); opts.onKey?.(e.code, false); });
-  on(window, 'blur', () => { I.keys.clear(); I.mouse = 0; });
+  I.reset = () => {
+    I.keys.clear();
+    I.pressed = I.mouse = I.tb = I.joy.x = I.joy.y = 0;
+    I.joy.id = I.look.id = null;
+    I.sprintToggle = false;
+    document.querySelectorAll('[data-btn].down').forEach((b) => b.classList.remove('down'));
+    stick()?.classList.remove('on');
+    const knob = stick()?.firstElementChild;
+    if (knob) knob.style.transform = '';
+  };
+  on(window, 'blur', I.reset);
   on(canvas, 'mousedown', (e) => {
     if (!I.enabled || I.touch) return;
     if (!I.locked) { canvas.requestPointerLock?.(); return; }
@@ -44,7 +54,17 @@ export function createInput(canvas, cam, opts) {
     for (const t of e.changedTouches) {
       const el = t.target;
       const btn = el.closest?.('[data-btn]');
-      if (btn) { I.tb |= BTN[btn.dataset.btn] || 0; if (btn.dataset.weapon) I.weapon = +btn.dataset.weapon; if (btn.dataset.btn === 'SPRINT') I.sprintToggle = !I.sprintToggle; btn.classList.add('down'); btn.dataset.tid = t.identifier; continue; }
+      if (btn) {
+        const bit = BTN[btn.dataset.btn] || 0;
+        I.tb |= bit;
+        // A short tap can start and end between two slow rendered frames.
+        // Latch one-shot actions until the next actual simulation tick.
+        I.pressed |= bit & (BTN.JUMP | BTN.DASH | BTN.FIRE | BTN.PING | BTN.TOSS | BTN.SLAM | BTN.CLAW);
+        if (btn.dataset.weapon) I.weapon = +btn.dataset.weapon;
+        if (bit === BTN.SPRINT) I.sprintToggle = !I.sprintToggle;
+        btn.classList.add('down'); btn.dataset.tid = t.identifier;
+        continue;
+      }
       if (el.closest?.('.panel, button, input, select')) continue;
       if (t.clientX < innerWidth * 0.42 && I.joy.id === null) {
         I.joy.id = t.identifier; I.joy.cx = t.clientX; I.joy.cy = t.clientY;
@@ -71,10 +91,10 @@ export function createInput(canvas, cam, opts) {
       document.querySelectorAll('[data-btn].down').forEach((b) => { if (+b.dataset.tid === t.identifier) { b.classList.remove('down'); if (b.dataset.btn !== 'SPRINT') I.tb &= ~(BTN[b.dataset.btn] || 0); } });
     }
   };
-  on(window, 'touchend', end, { passive: true }); on(window, 'touchcancel', end, { passive: true });
+  on(window, 'touchend', end, { passive: true }); on(window, 'touchcancel', I.reset, { passive: true });
 
   // Sample the current input into a command (camera-relative stick + buttons).
-  I.sample = (cmd) => {
+  I.sample = (cmd, consume = true) => {
     const k = K(), key = (c) => I.keys.has(c);
     let mx = 0, my = 0, b = 0;
     if (I.enabled) {
@@ -93,8 +113,9 @@ export function createInput(canvas, cam, opts) {
       if (key(k.reload)) b |= BTN.RELOAD;
       if (key(k.slam)) b |= BTN.SLAM;
       if (key(k.claw)) b |= BTN.CLAW | BTN.NET;
-      b |= I.tb & ~BTN.SPRINT;
+      b |= (I.tb | I.pressed) & ~BTN.SPRINT;
     }
+    if (consume) I.pressed = 0;
     cmd.mx = mx; cmd.my = my; cmd.yaw = cam.yaw; cmd.pitch = cam.pitch; cmd.b = b; cmd.w = I.weapon;
     return cmd;
   };
