@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { CONFIG, DT } from '../shared/game.config.ts';
 import { arena } from '../shared/arena.js';
 import { world as collisionWorld, aimFrom, muzzle } from '../shared/match.js';
-import { raycast } from '../shared/collision.js';
+import { raycast, groundSolid } from '../shared/collision.js';
 import { ROLE, LIFE, EGG, PHASE, FX, BTN } from '../shared/protocol.js';
 import { aimDir, clamp, wrap, mix } from '../shared/math.js';
 import { createRenderer } from './renderer.js';
@@ -473,7 +473,7 @@ export function mountGame() {
     else if (mode === 'final') views = finalFrame(dt);
     else if (mode === 'match' && S?.view) views = matchFrame(dt);
     updateFx(F, mode === 'match' ? fxView() : null, dt, fxOpts);
-    if (views) PL.update(views, { fx: F, realShadows: R.preset.shadow > 0, t: time, dt, me: mode === 'match' ? S?.me : -1, myTeam: mode === 'match' ? teamOf(S?.me) : null, camera, eruption: 1, emotes, phase: S?.view?.phase, menu: mode !== 'match', aiming, noTags: mode !== 'match' || !!cine, hidden: (i) => mode === 'menu' && i >= menuLineup.length });
+    if (views) PL.update(views, { fx: F, onStep, occluded, realShadows: R.preset.shadow > 0, t: time, dt, me: mode === 'match' ? S?.me : -1, myTeam: mode === 'match' ? teamOf(S?.me) : null, camera, eruption: 1, emotes, phase: S?.view?.phase, menu: mode !== 'match', aiming, noTags: mode !== 'match' || !!cine, hidden: (i) => mode === 'menu' && i >= menuLineup.length });
     F.ambient(camera.position, dt, mode === 'match' ? eruption : 0.15);
     F.braziers(W.braziers, dt);
     updateWorld(W, time, S?.view?.lava ?? CONFIG.arena.lava);
@@ -485,7 +485,24 @@ export function mountGame() {
     audio.listen(camera);
     R.render(dt, time);
   }
+  // Line of sight from the camera to a character's chest (for through-wall outlines).
+  function occluded(v) {
+    const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+    const dx = v.x - cx, dy = v.y + 1.1 - cy, dz = v.z - cz, L = Math.hypot(dx, dy, dz);
+    if (L < 1) return false;
+    return !!raycast(world, cx, cy, cz, dx / L, dy / L, dz / L, L - 0.5);
+  }
+  // Footsteps: own player always, others within earshot; wood on rope-bridge planks.
+  function onStep(i, v, speed) {
+    if (mode !== 'match' && mode !== 'menu') return;
+    if (i !== S?.me && camera.position.distanceTo(new THREE.Vector3(v.x, v.y, v.z)) > 24) return;
+    const s = groundSolid(world, v.x, v.z, v.y + 0.05);
+    audio.play('step', i === S?.me ? null : { x: v.x, y: v.y, z: v.z }, s?.kind === 'planks' || s?.kind === 'crate' ? 'wood' : 'stone');
+    void speed;
+  }
+  let nextBeat = 0;
   const fxOpts = {
+    camPos: camera.position,
     me: -1, localShots: true, raycast: rayCb,
     eggAnchor: (seat) => PL.eggAnchor(seat),
     onLocalImpact: (L) => { localImpacts.push({ x: L.mesh.position.x, y: L.mesh.position.y, z: L.mesh.position.z, t: performance.now() }); while (localImpacts.length > 12) localImpacts.shift(); audio.play(['splat', 'smokeBurst', 'emberHit'][L.type], L.mesh.position); },
@@ -591,6 +608,8 @@ export function mountGame() {
     audio.setHum(P2 && X && M.t >= X.at ? { x: A.isles[X.isle].x, y: G + 2, z: A.isles[X.isle].z } : null);
     const left = M.len - M.t;
     audio.updateMusic(M.phase === PHASE.HEIST || M.phase === PHASE.OVERTIME || M.phase === PHASE.ESCAPE, P2 || M.phase === PHASE.OVERTIME ? 1 : 0, (M.phase === PHASE.HEIST || P2) && left < 30);
+    // Low HP heartbeat (06 §4).
+    if (P2 && stealer && f.life === LIFE.ALIVE && f.hp < 35 && time > nextBeat) { audio.play('heartbeat'); nextBeat = time + 0.55 + f.hp / 60; }
     // Pings expire.
     for (let i = pings.length - 1; i >= 0; i--) if (performance.now() > pings[i].until) pings.splice(i, 1);
     // HUD.
@@ -640,7 +659,7 @@ export function mountGame() {
     raf = requestAnimationFrame(frame);
   });
   addEventListener('pointerdown', () => audio.unlock(), { once: true });
-  window.__egg = { R, S: () => S, store, actions, input, cam, arena: A };
+  window.__egg = { R, S: () => S, store, actions, input, cam, arena: A, F, fxEvent, aimDir };
 
   return () => {
     disposed = true; cancelAnimationFrame(raf);

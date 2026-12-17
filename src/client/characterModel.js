@@ -373,8 +373,9 @@ float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f);
   totalEmissiveRadiance += uRim * fres;
   totalEmissiveRadiance += vec3(1.0, 0.25, 0.15) * uFlash;
   if (uEmber > 0.0) {
-    float c = n3(vObj * 26.0 + vec3(0.0, uTime * 0.6, 0.0));
-    float crack = smoothstep(0.47, 0.5, c) * smoothstep(0.53, 0.5, c);
+    // Ridged noise → a network of thin glowing veins across the armour.
+    float n1 = n3(vObj * 7.0 + vec3(0.0, uTime * 0.15, 0.0)), n2 = n3(vObj * 15.0 + 3.1);
+    float crack = smoothstep(0.86, 0.97, 1.0 - abs(n1 * 2.0 - 1.0)) + 0.6 * smoothstep(0.9, 0.98, 1.0 - abs(n2 * 2.0 - 1.0));
     float pulse = 0.75 + 0.25 * sin(uTime * 6.0 + vObj.y * 10.0);
     totalEmissiveRadiance += vec3(4.0, 1.1, 0.25) * crack * vPbr.y * uEmber * pulse;
     totalEmissiveRadiance += vec3(1.6, 0.35, 0.08) * fres * uEmber;
@@ -390,8 +391,8 @@ float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f);
 export function xrayMaterial(color) {
   return new T.ShaderMaterial({
     uniforms: { uColor: { value: new C(color) }, uAlpha: { value: 0.6 } },
-    // Drawn only where the character is hidden behind something (through walls).
-    transparent: true, depthTest: true, depthFunc: T.GreaterDepth, depthWrite: false,
+    // Shown only while the character is hidden behind something (the caller checks line of sight).
+    transparent: true, depthTest: false, depthWrite: false,
     vertexShader: `#include <common>
 #include <skinning_pars_vertex>
 varying vec3 vN; varying vec3 vV;

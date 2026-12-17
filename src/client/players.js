@@ -161,6 +161,10 @@ export function createPlayers(R, labelsEl) {
         emote: o.emotes?.[i], seed: i, gun: !!e.gun, menu: o.menu,
       }, o.t, o.dt);
       void air;
+      // Footsteps at each foot contact in the stride (04 §8: synced to animation).
+      const ph = r.phase, prev = a.phase ?? ph;
+      if (v.grounded && speed > 0.8 && !v.stuck && v.life === LIFE.ALIVE && ((prev > ph) || (prev < 0.5 && ph >= 0.5))) o.onStep?.(i, v, speed);
+      a.phase = ph;
       // Hunter embers + heat shimmer, hit flash, see-through outlines.
       const u = r.material.userData.uniforms;
       u.uTime.value = o.t;
@@ -175,7 +179,9 @@ export function createPlayers(R, labelsEl) {
       // Immune: shiny silver rim on the visible body.
       if (immune) r.material.userData.uniforms.uRim.value.setRGB(1.1 + 0.4 * Math.sin(o.t * 10), 1.1 + 0.4 * Math.sin(o.t * 10), 1.25);
       else r.material.userData.uniforms.uRim.value.setHex(TEAM_COLORS[e.team]).multiplyScalar(0.55);
-      const xray = (v.reveal && e.team !== o.myTeam) || (mate && (v.life === LIFE.DOWNED || v.egg >= 0));
+      const wantXray = (v.reveal && e.team !== o.myTeam) || (mate && (v.life === LIFE.DOWNED || v.egg >= 0));
+      // Through walls only: hide the outline whenever the character is in plain sight.
+      const xray = wantXray && (o.occluded ? o.occluded(v) : false);
       r.xray.visible = !!xray;
       if (xray) {
         r.xray.material.uniforms.uColor.value.setHex(v.reveal && e.team !== o.myTeam ? 0xffc23a : v.life === LIFE.DOWNED ? 0xff4040 : TEAM_COLORS[e.team]);

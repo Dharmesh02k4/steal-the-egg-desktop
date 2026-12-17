@@ -69,3 +69,25 @@ Vercel: push the repo and import it (Vite is auto-detected), or `npx vercel --pr
 | `src/ui/*` | React screens and HUD markup. |
 | `docs/v2-plan.md` | Multiplayer map and the list of files touched. |
 | `assets/CREDITS.md` | Asset sources and licenses. |
+
+## Screenshots
+`docs/screenshots/`: main menu, lobby, Phase 1 at the Nest, Gust/Smoke/Glue, the Eruption (wide + Hunters),
+Phase 2 on a rope bridge, extraction, round results, match results with MVPs, and the mobile HUD (portrait + landscape).
+They were captured in a headless software renderer, so they show the High preset without a GPU.
+
+## Known issues and limits
+- **Performance is measured by budget, not FPS.** High: ~287k triangles in view and 86 draw calls per frame
+  (shadows + post included). FPS on real desktop and phone GPUs has not been measured yet.
+- **Mobile Low preset is ~260k triangles**, above the 150k budget. Characters are ~19k triangles each (the v1 model).
+- **Characters keep the v1 stylised 3D look by request.** They are upgraded (PBR, rim light, gear, Hunter embers),
+  not replaced with realistic scanned humanoids. No foot IK on slopes (the arena's ramps are shallow).
+- **No KTX2 / meshopt / Draco**: nothing is downloaded. Textures and meshes are generated at load, so there is
+  nothing to compress.
+- **Cross-device WebRTC was not exercised in this build's tests**, because the PeerJS broker was unreachable from the test
+  sandbox. The two-tab BroadcastChannel path and the room protocol were tested; the transport code is unchanged from v1.
+- **Bots:** Easy and Normal bots use bridges only. Hard bots also use the stepping stones and sometimes fall in.
+- **Host tab:** as in v1, if the host tab is frozen for more than 6.4 s, the room drops the host's seat.
+- Not built: Decoy Gun (alternative), rope-bridge snap ("Could"). Snare Net is implemented but off
+  (`CONFIG.protector.snareNet.enabled`).
+- 01-core-gameplay, 07-roadmap and the spec README were not provided. Rules they would define (scoring, zone
+  schedule, sudden death) are derived and marked in `game.config.ts`.

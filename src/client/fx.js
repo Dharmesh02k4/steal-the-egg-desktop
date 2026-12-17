@@ -187,8 +187,10 @@ void main(){ float f = pow(1. - abs(dot(normalize(vN), normalize(vV))), 2.2);
     uniforms: { uTime: worldUniforms.uTime, uOn: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `uniform float uTime, uOn; varying vec2 vU;
-void main(){ float s = .5 + .5 * sin(vU.y * 40. + uTime * 6.); float edge = pow(abs(vU.x * 2. - 1.), 0.); float fade = smoothstep(0., .1, vU.y) * smoothstep(1., .5, vU.y);
-gl_FragColor = vec4(vec3(.5, 1.4, 2.2) * (.25 + .35 * s) * fade * uOn * edge, 1.); }`,
+void main(){ float s = .5 + .5 * sin(vU.y * 40. + uTime * 6.);
+  float streak = .5 + .5 * sin(vU.x * 75.4 + sin(vU.y * 9. - uTime * 2.) * 2.);
+  float fade = smoothstep(0., .08, vU.y) * smoothstep(1., .35, vU.y);
+  gl_FragColor = vec4(vec3(.35, .95, 1.6) * (.08 + .14 * s + .16 * streak * streak) * fade * uOn, 1.); }`,
   }));
   beam.position.y = G + 15; beam.visible = false; scene.add(beam);
   F.ship = ship; F.beam = beam;
@@ -316,7 +318,8 @@ export function updateFx(F, M, dt, opts) {
     if (!z) return;
     const site = z.kind ? A.vaults[z.idx] : A.isles[z.idx];
     Z.g.position.set(site.x, G, site.z);
-    Z.dome.material.uniforms.uOpen.value = Z.open * 0.8;
+    const inside = opts.camPos && Math.hypot(opts.camPos.x - site.x, opts.camPos.z - site.z) < CONFIG.zones.radius;
+    Z.dome.material.uniforms.uOpen.value = Z.open * (inside ? 0.28 : 0.8);
     Z.dome.material.uniforms.uWarn.value = z.state === 2 ? 1 : 0;
     Z.ring.material.opacity = 0.9 * Z.open;
     if (open && Math.random() < 30 * dt * F.add.scale) {
@@ -382,7 +385,7 @@ export const fxEvent = {
   gust(F, o, d) {
     for (let i = 0; i < 70 * F.add.scale; i++) {
       const t = Math.random(), sp = 10 + Math.random() * 8, a = (Math.random() - .5) * 0.7, b = (Math.random() - .5) * 0.7;
-      F.add.spawn(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t, (d.x + a * d.z) * sp, (d.y + b) * sp * 0.6, (d.z - a * d.x) * sp, 0.32, 0.22, 1.2, 1.5, 1.8, 0.5, { drag: 4 });
+      F.add.spawn(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t, (d.x + a * d.z) * sp, (d.y + b) * sp * 0.6, (d.z - a * d.x) * sp, 0.4, 0.38, 2.2, 2.5, 2.8, 0.75, { drag: 4, grow: 0.8 });
     }
   },
   slam(F, p) {

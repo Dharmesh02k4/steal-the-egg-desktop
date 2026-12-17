@@ -103,6 +103,7 @@ export function createAudio(getPrefs) {
     reload: (p) => { hiss(0.05, 0.2, 3000, 2000, 2, p); hiss(0.05, 0.2, 2500, 1800, 2, p, 'bandpass', 0.3); },
     claw: (p) => { hiss(0.12, 0.3, 2500, 700, 1.2, p); },
     ping: () => tone(1320, 1320, 0.12, 0.08, 'sine'),
+    heartbeat: () => { tone(62, 40, 0.14, 0.4, 'sine'); tone(58, 38, 0.12, 0.28, 'sine', null, 0.22); },
   };
   A.play = (name, pos, arg) => { if (!A.ready || !SFX[name]) return; try { SFX[name](pos, arg); } catch { /* ignore */ } };
 

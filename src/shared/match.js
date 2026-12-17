@@ -846,6 +846,8 @@ export function debugOp(M, seat, o) {
   if (o.op === 'pos') { Object.assign(p.mv, { x: o.x, y: o.y, z: o.z, vx: 0, vy: 0, vz: 0 }); if (Number.isFinite(o.f)) p.mv.facing = o.f; }
   if (o.op === 'fx') { p.fx[o.fx] = o.dur; }
   if (o.op === 'hp') p.hp = o.hp;
+  if (o.op === 'role' && o.role >= 0 && o.role <= 2) p.role = o.role;
+  if (o.op === 'stickAll') for (const q of M.players) if (q.team !== p.team) applyFx(M, q, o.fx ?? FX.STUCK, o.dur ?? 10, p);
   if (o.op === 'egg') { const e = M.eggs.find((q) => q.state === EGG.NEST || q.state === EGG.VAULT); if (e) grabEgg(M, p, e); }
-  if (o.op === 'others') for (const q of M.players) if (q !== p && Number.isFinite(o.x)) { const k = M.players.indexOf(q); Object.assign(q.mv, { x: o.x + Math.cos(k) * 3, y: o.y, z: o.z + Math.sin(k) * 3 }); }
+  if (o.op === 'others') for (const q of M.players) if (q !== p && Number.isFinite(o.x) && (!o.enemies || q.team !== p.team)) { const k = M.players.indexOf(q); Object.assign(q.mv, { x: o.x + Math.cos(k) * 3, y: o.y, z: o.z + Math.sin(k) * 3 }); }
 }

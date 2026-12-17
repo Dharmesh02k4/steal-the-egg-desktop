@@ -52,6 +52,12 @@ export function groundHeight(world, x, z, maxY, mods) {
   });
   return best;
 }
+// The solid you are standing on (for footstep surfaces).
+export function groundSolid(world, x, z, maxY) {
+  let best = null, bt = -Infinity;
+  forNear(world, x, z, 0.1, (s) => { if (s.only) return; const t = topAt(s, x, z); if (t <= maxY + 1e-3 && t > bt) { bt = t; best = s; } });
+  return best;
+}
 // Highest top of anything at a point (for mantle clearance).
 export function highestAt(world, x, z, mods) {
   let best = -Infinity;
