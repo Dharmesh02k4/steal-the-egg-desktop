@@ -1,6 +1,7 @@
 // Client session: transport (existing connectRoom / localRoom), snapshot decoding,
 // own-player prediction + reconciliation, remote interpolation.
 import { CONFIG, DT } from '../shared/game.config.ts';
+import { playbackTick } from './playback.js';
 import { connectRoom, localRoom, randomID } from '../engine/transport.js';
 import { newMover, stepMovement, unpackMover, copyMover, quantizeMover, MOVER_KEYS } from '../shared/movement.js';
 import { modsFor, FRAME_LEN, PROJ_TYPES } from '../shared/match.js';
@@ -73,13 +74,14 @@ function applyState(S, s) {
   M.events = s.events || [];
   M.result = s.result; M.lost = s.lost; M.until = s.until; M.roomPhase = s.phase;
   const now = performance.now();
+  if (newRound) {
+    S.snaps.length = 0;
+    S.tickEst = M.tick;
+    S.pred.acc = S.pred.sendBuf.length = 0;
+  }
   S.snaps.push({ tick: M.tick, at: now, frames: M.frames });
   while (S.snaps.length > 30) S.snaps.shift();
-  // Server tick clock estimate for interpolation.
-  const target = M.tick;
-  if (newRound || Math.abs(S.tickEst - target) > 30) S.tickEst = target;
-  else S.tickEst += (target - S.tickEst) * 0.08;
-  S.serverTick = target;
+  S.serverTick = M.tick;
   S.view = M; S.newRound = newRound || S.newRound;
   if (Array.isArray(s.me)) {
     S.private = decodePrivate(s.me);
@@ -159,10 +161,11 @@ export function selfRender(S) {
 
 // ---------- interpolation (remote players, 100 ms behind) ----------
 export function interpolate(S, dt) {
-  S.tickEst += dt * CONFIG.net.tickHz;
+  const latest = S.snaps.at(-1);
+  if (!latest) return null;
+  S.tickEst = playbackTick(S.tickEst, dt, latest.tick, (performance.now() - latest.at) / 1000);
   const renderTick = S.tickEst - CONFIG.net.interpDelay * CONFIG.net.tickHz;
   const snaps = S.snaps;
-  if (!snaps.length) return null;
   let b = snaps.findIndex((s) => s.tick >= renderTick);
   if (b < 0) b = snaps.length - 1;
   const B = snaps[b], A = snaps[Math.max(0, b - 1)];

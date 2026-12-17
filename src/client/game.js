@@ -6,6 +6,7 @@ import { world as collisionWorld, aimFrom, muzzle } from '../shared/match.js';
 import { raycast, groundSolid } from '../shared/collision.js';
 import { ROLE, LIFE, EGG, PHASE, FX, BTN } from '../shared/protocol.js';
 import { aimDir, clamp, wrap, mix } from '../shared/math.js';
+import { defaultQuality } from './renderBudget.js';
 import { createRenderer } from './renderer.js';
 import { bakeTextures, worldUniforms } from './materials.js';
 import { buildWorld, updateWorld } from './world.js';
@@ -24,21 +25,17 @@ const G = CONFIG.arena.ground;
 const TEAM_NAME = { A: 'Obsidian', B: 'Jade' };
 const KITS = [{ top: 2, cut: 0, skin: 1, glasses: 2, hair: 0, beard: 1, gender: 0 }, { top: 1, cut: 3, skin: 2, glasses: 0, hair: 1, beard: 0, gender: 1 }, { top: 4, cut: 1, skin: 3, glasses: 0, hair: 1, beard: 0, gender: 0 }, { top: 5, cut: 2, skin: 4, glasses: 0, hair: 2, beard: 0, gender: 1 }];
 
-function detectQuality() {
-  const touch = matchMedia('(pointer: coarse)').matches, cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 4;
-  if (touch || cores <= 4 || mem < 4) return 'low';
-  return cores >= 12 && mem >= 8 ? 'high' : 'medium';
-}
-
 export function mountGame() {
   let disposed = false, raf = 0;
   const canvas = document.getElementById('game');
   if (!canvas.getContext('webgl2', { antialias: false, stencil: false, powerPreference: 'high-performance' })) { store.set({ loading: 'This game needs WebGL 2. Enable hardware acceleration in your browser to play.' }); return () => {}; }
   let prefs = loadPrefs(), look = loadLook();
-  if (!CONFIG.graphics[prefs.quality]?.pixelRatio) prefs.quality = detectQuality();
+  const touch = matchMedia('(pointer: coarse)').matches;
+  if (!CONFIG.graphics[prefs.quality]?.pixelRatio) {
+    prefs.quality = defaultQuality(touch, navigator.hardwareConcurrency || 4, navigator.deviceMemory || 4);
+  }
   const qOverride = new URLSearchParams(location.search).get('quality');
   if (CONFIG.graphics[qOverride]?.pixelRatio) prefs.quality = qOverride;
-  const touch = matchMedia('(pointer: coarse)').matches;
   store.set({ prefs, look, touch });
 
   const R = createRenderer(canvas);
@@ -174,7 +171,7 @@ export function mountGame() {
     backToRoom: () => { if (S?.mode === 'solo') S.autoStarted = false; S?.send({ k: 'lobby' }); },
     setPref: (k, v) => {
       prefs = { ...prefs, [k]: v }; save('prefs2', prefs); store.set({ prefs });
-      if (k === 'quality' && R.quality !== v) R.setQuality(v);
+      if (k === 'quality' && R.quality !== v) { R.setQuality(v); R.warmup(F.warmup); }
       if (k === 'adaptive') R.setAdaptive(v);
       if (k === 'shake') cam.shakeOn = v;
       audio.setVolumes();
@@ -525,7 +522,11 @@ export function mountGame() {
     eggAnchor: (seat) => PL.eggAnchor(seat),
     onLocalImpact: (L) => { localImpacts.push({ x: L.mesh.position.x, y: L.mesh.position.y, z: L.mesh.position.z, t: performance.now() }); while (localImpacts.length > 12) localImpacts.shift(); audio.play(['splat', 'smokeBurst', 'emberHit'][L.type], L.mesh.position); },
   };
-  function fxView() { const M = S.view; fxOpts.me = S.me; M.t2 = M.t; return M; }
+  function fxView() {
+    fxOpts.me = S.me;
+    fxOpts.projectileAge = clamp((S.tickEst - S.view.tick) * DT, 0, CONFIG.net.snapshotEvery * DT);
+    return S.view;
+  }
 
   function menuFrame(dt) {
     // Close hero shot: the camera drifts on a slow arc, hero framed on the right third.
@@ -673,6 +674,7 @@ export function mountGame() {
     if (disposed) return;
     captureMap();
     setMenuScene();
+    R.warmup(F.warmup);
     // Invite links open the join dialog with the code filled in.
     const m = location.hash.match(/^#room=([A-HJ-NP-Z2-9]{6})$/i);
     if (m) store.set({ connecting: { create: false, info: '', busy: false, code: m[1].toUpperCase() } });

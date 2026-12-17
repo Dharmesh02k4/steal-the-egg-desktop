@@ -228,10 +228,8 @@ kbd { font-family: var(--hud); font-size: 0.78em; padding: 1px 6px; border-radiu
 .ring .track { stroke: rgba(255, 255, 255, 0.12); }
 .ring .fill { stroke: var(--gold2); stroke-linecap: round; transition: stroke-dashoffset 0.08s linear; filter: drop-shadow(0 0 4px rgba(255, 190, 90, 0.7)); }
 #announce { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); text-align: center; opacity: 0; z-index: 9; }
-#announce.on { animation: announce 2.4s ease-out forwards; }
 #announce b { display: block; font-family: var(--display); font-weight: 800; font-size: clamp(36px, 5.4vw, 68px); letter-spacing: 0.08em; text-transform: uppercase; color: #fff4dc; text-shadow: 0 0 30px rgba(255, 140, 40, 0.75), 0 4px 18px #000; }
 #announce small { display: block; margin-top: 6px; font-size: 20px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold2); text-shadow: 0 2px 8px #000; }
-@keyframes announce { 0% { opacity: 0; transform: translateX(-50%) scale(1.35); } 12% { opacity: 1; transform: translateX(-50%) scale(1); } 78% { opacity: 1; } 100% { opacity: 0; transform: translateX(-50%) translateY(-10px); } }
 #statusBox { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 #statusBox > * { display: none; }
 #statusBox > .on { display: flex; }
@@ -344,7 +342,7 @@ kbd { font-family: var(--hud); font-size: 0.78em; padding: 1px 6px; border-radiu
 }
 
 /* Keep controls readable without compositing a separate blur for each touch target. */
-#game[data-quality="low"] ~ .hud :is(.tb, .kslot, .scoreChip, .panel) { backdrop-filter: none; }
+#game:is([data-quality="low"], [data-quality="medium"]) ~ .hud :is(.tb, .kslot, .scoreChip, .panel) { backdrop-filter: none; }
 .menuScreen { background: linear-gradient(90deg, #0c0b19f7, #120f21af 31%, transparent 60%); }
 .menuScreen .tagline, .menuScreen .link { color: #e4d8ca; }
 .menuScreen .btn:not(.primary) { background-color: #171122aa; }

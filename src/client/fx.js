@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../shared/game.config.ts';
 import { arena } from '../shared/arena.js';
 import { EGG } from '../shared/protocol.js';
+import { createCloudLayer } from './clouds.js';
 import { prop } from './collection.js';
 import { worldUniforms } from './materials.js';
 
@@ -107,8 +108,10 @@ export const colorblind = { value: 0 };
 export function createFx(R, quality) {
   const scene = R.scene;
   const add = new Particles(scene, 2600, true, 'spark');
-  const smoke = new Particles(scene, 1400, false, 'smoke');
-  const F = { add, smoke, eggs: [], proj: new Map(), local: [], clouds: [], puddles: [], zones: [], t: 0, lights: [] };
+  const smoke = new Particles(scene, 600, false, 'smoke');
+  const clouds = createCloudLayer(smoke.mat);
+  scene.add(clouds.points);
+  const F = { add, smoke, eggs: [], proj: new Map(), local: [], clouds, puddles: [], zones: [], t: 0, lights: [] };
 
 
   // Eggs: four meshes + glow sprites + point lights (High/Ultra).
@@ -163,6 +166,12 @@ void main(){ float s = .5 + .5 * sin(vU.y * 40. + uTime * 6.);
   }));
   beam.position.y = G + 15; beam.visible = false; scene.add(beam);
   F.ship = ship; F.beam = beam;
+
+  // The first projectile or puddle can appear mid-fight. Include those
+  // materials when warming the scene, without drawing any extra geometry.
+  F.warmup = new THREE.Group();
+  for (const mat of projMatsC) F.warmup.add(new THREE.Mesh(projGeoC, mat));
+  F.warmup.add(new THREE.Mesh(puddleGeoCache(), puddleMatCache()));
 
   // Ambient ash and embers around the camera.
   F.ambient = (cam, dt, eruption) => {
@@ -234,14 +243,14 @@ export function updateFx(F, M, dt, opts) {
     if (q.owner === opts.me && opts.localShots) continue;
     seen.add(q.id);
     let P = F.proj.get(q.id);
-    if (!P) { P = { mesh: projMesh(F, q.type), type: q.type }; F.proj.set(q.id, P); P.mesh.position.set(q.x, q.y, q.z); }
-    P.x = q.x; P.y = q.y; P.z = q.z; P.vx = q.vx; P.vy = q.vy; P.vz = q.vz; P.age = 0;
+    if (!P) { P = { mesh: projMesh(F, q.type) }; F.proj.set(q.id, P); }
+    // Advance between 30 Hz snapshots instead of resetting the age every frame.
+    const age = opts.projectileAge || 0;
+    P.mesh.position.set(q.x + q.vx * age, q.y + q.vy * age, q.z + q.vz * age);
+    trail(F, q.type, P.mesh.position);
   }
   for (const [id, P] of F.proj) {
-    if (!seen.has(id)) { P.mesh.removeFromParent(); F.proj.delete(id); continue; }
-    P.age += dt;
-    P.mesh.position.set(P.x + P.vx * P.age, P.y + P.vy * P.age, P.z + P.vz * P.age);
-    trail(F, P.type, P.mesh.position);
+    if (!seen.has(id)) { P.mesh.removeFromParent(); F.proj.delete(id); }
   }
   // Local cosmetic shots.
   for (const L of F.local) {
@@ -254,15 +263,7 @@ export function updateFx(F, M, dt, opts) {
     trail(F, L.type, L.mesh.position);
   }
   F.local = F.local.filter((L) => { if (L.dead) L.mesh.removeFromParent(); return !L.dead; });
-  // Smoke clouds: keep each cloud dense while it lives.
-  for (const c of M.clouds) {
-    const life = CONFIG.smoke.cloudSec, left = 1 - c.t / life, R0 = CONFIG.smoke.cloudRadius;
-    const n = Math.ceil(26 * dt * 60 * F.smoke.scale * left);
-    for (let i = 0; i < n / 6; i++) {
-      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * R0 * 0.85;
-      F.smoke.spawn(c.x + Math.cos(a) * r, Math.max(c.y - 0.5, G) + Math.random() * 3.2, c.z + Math.sin(a) * r, (Math.random() - .5) * .4, 0.15, (Math.random() - .5) * .4, 2.2, 3.2 + Math.random() * 2, 0.55, 0.56, 0.58, 0.55, { drag: 0.4, grow: 0.3 });
-    }
-  }
+  F.clouds.update(M.clouds, F.t);
   // Goo puddles.
   while (F.puddles.length < M.puddles.length) { const m = new THREE.Mesh(puddleGeoCache(), puddleMatCache()); m.receiveShadow = true; F.add.points.parent.add(m); F.puddles.push(m); }
   F.puddles.forEach((m, i) => {
@@ -337,7 +338,7 @@ export function localShot(F, type, o, v, g) {
 
 export function impactFx(F, type, x, y, z) {
   if (type === 0) { F.add.burst(18, x, y, z, 4, 0.5, 0.25, 0xffcc22, { grav: 9, hdr: 1.6 }); }
-  else if (type === 1) { F.smoke.burst(24, x, y, z, 3, 1.6, 1.8, 0x9a9ca2, { grow: 1.6, drag: 2, alpha: 0.7 }); F.add.burst(10, x, y, z, 3, 0.3, 0.3, 0xffffff, { hdr: 2 }); }
+  else if (type === 1) { F.smoke.burst(12, x, y, z, 3, .85, 1.8, 0x9a9ca2, { grow: 1.6, drag: 2, alpha: 0.7 }); F.add.burst(10, x, y, z, 3, 0.3, 0.3, 0xffffff, { hdr: 2 }); }
   else if (type === 2) { F.add.burst(24, x, y, z, 6, 0.45, 0.3, 0xff7a22, { grav: 6, hdr: 3 }); F.smoke.burst(6, x, y, z, 1.5, 1, 0.8, 0x302620, { grow: 1 }); }
   else if (type === 3) { F.add.burst(8, x, y, z, 2, 0.4, 0.3, 0xffffff); }
 }

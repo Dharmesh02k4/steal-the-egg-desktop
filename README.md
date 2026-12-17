@@ -7,7 +7,7 @@ Built with React + Vite + three.js, multiplayer over the original PeerJS rooms (
 
 ## Graphics and performance
 
-New touch players start on Low. Desktop starts on Low, Medium or High depending on CPU count and reported memory. Saved manual choices take priority. **Settings → Adaptive 3D resolution** adjusts only the 3D drawing buffer when frames run slowly. The HUD and touch controls stay at native resolution. **Show FPS** also displays the current scale relative to the preset limit. The pause button on touch devices opens the match menu.
+Touch devices, computers with eight or fewer logical cores, and those reporting 4 GB of memory or less start on Low. Other computers start on Medium. High and Ultra remain available in Settings. Saved choices take priority. To try Low without changing a saved preset, open the game with `?quality=low` and leave other settings unchanged. **Settings → Adaptive 3D resolution** adjusts only the 3D drawing buffer when frames run slowly. The HUD and touch controls stay at native resolution. **Show FPS** also displays the current scale relative to the preset limit. The pause button on touch devices opens the match menu.
 
 [See the Blender workflow, measurements and test instructions](docs/rendering.md).
 

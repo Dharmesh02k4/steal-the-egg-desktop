@@ -100,6 +100,49 @@ try {
     await page.waitForFunction(() => window.__egg.F.ship.visible && window.__egg.F.beam.visible);
     await page.evaluate(() => window.__egg.actions.leave());
     await page.waitForFunction(() => window.__egg.store.get().screen === 'menu');
+    // Exercise a full desktop viewport with automatic settings and the real
+    // Solo worker. Include a vault deposit and the first combat materials.
+    await page.close();
+    const laptop = await browser.newPage({ viewport: { width: 1920, height: 870 } });
+    laptop.setDefaultTimeout(120000);
+    laptop.on('pageerror', (e) => errors.push(e.message));
+    await laptop.addInitScript(() => {
+      Object.defineProperty(navigator, 'hardwareConcurrency', { value: 8 });
+      Object.defineProperty(navigator, 'deviceMemory', { value: 8 });
+    });
+    await laptop.goto(new URL('/?debug=1', url).href);
+    await laptop.getByRole('button', { name: /Quick Play/ }).click();
+    await laptop.waitForFunction(() => window.__egg.S()?.view?.frames.length === 8);
+    await laptop.evaluate(() => window.__egg.S().send({ k: 'dbg', op: 'phase', ph: 1 }));
+    await laptop.waitForFunction(() => window.__egg.S().view.phase === 1 && window.__egg.input.enabled);
+    const programs = await laptop.evaluate(async () => {
+      const { S, R, arena } = window.__egg;
+      await new Promise(requestAnimationFrame);
+      const v = arena.vaults[0];
+      S().send({ k: 'dbg', op: 'pos', x: v.x, y: 5, z: v.z });
+      S().send({ k: 'dbg', op: 'egg' });
+      S().send({ k: 'dbg', op: 'fx', fx: 0, dur: 3 });
+      return R.renderer.info.programs.length;
+    });
+    await laptop.waitForFunction(() => document.querySelector('#announceTxt')?.textContent === 'Egg delivered!');
+    await laptop.keyboard.down('w');
+    const desktop = await laptop.evaluate(async () => {
+      const { R, S } = window.__egg;
+      for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+      const gl = R.renderer.getContext();
+      return {
+        quality: R.quality, size: [gl.drawingBufferWidth, gl.drawingBufferHeight], scale: R.scale,
+        score: S().view.score.A, programs: R.renderer.info.programs.length, error: gl.getError(),
+      };
+    });
+    await laptop.keyboard.up('w');
+    console.log('Desktop Solo, automatic quality and egg delivery', desktop);
+    assert.equal(desktop.quality, 'low');
+    assert.ok(desktop.score > 0);
+    assert.ok(desktop.size[0] * desktop.size[1] <= 960000);
+    assert.ok(desktop.scale >= .6 && desktop.scale <= 1);
+    assert.equal(desktop.programs, programs, 'no new shader programs during delivery or glue');
+    assert.equal(desktop.error, 0);
   }
   assert.deepEqual(errors, []);
 } finally {

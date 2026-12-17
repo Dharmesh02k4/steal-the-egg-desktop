@@ -28,8 +28,16 @@ export function createCameraRig(camera, world) {
     const fovT = (sprinting ? K.sprintFov : K.fov) - (aiming ? 8 : 0);
     C.fov = damp(C.fov, fovT, 1 / K.fovEase * 3, dt);
     if (Math.abs(camera.fov - C.fov) > 0.01) { camera.fov = C.fov; camera.updateProjectionMatrix(); }
-    // Landing dip: damped spring.
-    C.dipV += (-C.dip * 160 - C.dipV * 18) * dt; C.dip += C.dipV * dt;
+    // Exact damped spring solution. A long frame after landing must not
+    // amplify the camera dip or cause alternating jumps at low frame rates.
+    if (C.dip || C.dipV) {
+      const w = Math.sqrt(160 - 9 * 9), decay = Math.exp(-9 * dt);
+      const a = decay * Math.cos(w * dt), b = decay * Math.sin(w * dt) / w;
+      const { dip, dipV } = C;
+      C.dip = a * dip + b * (dipV + 9 * dip);
+      C.dipV = a * dipV - b * (160 * dip + 9 * dipV);
+      if (Math.abs(C.dip) + Math.abs(C.dipV) < 1e-5) C.dip = C.dipV = 0;
+    }
     // Pivot follows with position lerp; mouse look has no rotation smoothing.
     tmp.set(target.x, target.y + K.height, target.z);
     const k = 1 - Math.exp(-K.followLerp * dt);

@@ -39,7 +39,14 @@ export function createHud() {
 
   H.announce = (text, sub = '', secs = 2.2) => {
     set('announceTxt', 'text', text); set('announceSub', 'text', sub);
-    const el = $('announce'); if (el) { el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+    // Restart on the compositor without forcing layout after the text changes.
+    H.banner?.cancel();
+    H.banner = $('announce')?.animate([
+      { opacity: 0, transform: 'translateX(-50%) scale(1.35)' },
+      { opacity: 1, transform: 'translateX(-50%) scale(1)', offset: .12 },
+      { opacity: 1, offset: .78 },
+      { opacity: 0, transform: 'translate(-50%, -10px)' },
+    ], { duration: secs * 1000, easing: 'ease-out' });
     H.announceUntil = performance.now() + secs * 1000;
   };
   H.killfeed = (html, cls = '') => {

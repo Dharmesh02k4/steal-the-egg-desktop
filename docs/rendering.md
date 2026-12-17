@@ -14,7 +14,7 @@ The new scene uses four extra draw calls for the additional assets and submits a
 
 ### Reproduce
 
-Use Node 24 and a Chromium installation. Run `npm ci`, `npm test`, `npm run build`, then `npm run test:render`. Install the browser with `npx playwright install chromium` if needed, or select a system browser with `CHROMIUM_PATH=/usr/bin/chromium npm run test:render`. The script starts and closes a loopback preview automatically. It checks the landscape menu, a short jump tap, pause and resume, the fixed scene's 150,000-triangle budget, the eruption, extraction and return to menu.
+Use Node 24 and a Chromium installation. Run `npm ci`, `npm test`, `npm run build`, then `npm run test:render`. Install the browser with `npx playwright install chromium` if needed, or select a system browser with `CHROMIUM_PATH=/usr/bin/chromium npm run test:render`. The script starts and closes a loopback preview automatically. It checks the landscape menu, a short jump tap, pause and resume, the fixed scene's 150,000-triangle budget, the eruption, extraction and return to menu. A separate 1920 × 870 desktop run uses the default settings for an eight-thread laptop. It checks the drawing-buffer limit and verifies that an egg delivery and glue effect introduce no new shader programs.
 
 To compare a separately served older build, run `npm run test:render -- http://127.0.0.1:5175/` using its local URL. This runs only the common benchmark so older builds can be measured without the new controls. The in-game FPS display is useful for real-device testing. Check a busy Nest fight, smoke, the eruption and the extraction beam after several minutes of play.
 
@@ -23,7 +23,9 @@ To compare a separately served older build, run `npm run test:render -- http://1
 - Low uses diffuse terrain lighting, two dominant-axis texture samples and a baked contact map. Medium and higher blend material detail across all three axes. The flow texture for clouds and lava is generated once. Opaque geometry fills depth before the lava and sky draw.
 - The character builder binds vertex-painted parts into one skinned mesh. Its fixed local bounding sphere accommodates action poses. The animation layers turn banking, ascent, falling, landing, dash and mantle onto the stride. Cloth responds to speed, turning and vertical velocity.
 - Repeated props use instanced meshes. A camera-frustum test compacts visible transforms. Offscreen shadow casters stay in the light pass. Egg lights keep stable shader variants as players secure eggs.
-- Adaptive resolution steps down after two slow one-second windows and recovers after five fast ones. The scale range is 70–100% on each axis. The preset also caps total pixel count. The match worker and prediction still run at their original fixed tick rate.
+- Adaptive resolution measures half-second windows. One window averaging 36 ms or more per frame drops the scale by 20 percentage points. Two windows slower than 22 ms per frame drop it by 10 points. Recovery requires twelve fast windows. The scale range is 60–100% per axis, with a separate pixel cap per preset. The controller counts very slow frames but limits the influence of a single stall. The HUD stays at native resolution.
+- Smoke uses a fixed set of 16 overlapping puffs per persistent cloud. The impact burst runs separately. Combat shaders are prepared at startup and on quality changes. This shifts some work to loading.
+- Remote playback advances once per rendered frame. It smooths out uneven snapshot arrival and starts a fresh buffer each round. The match worker and prediction still run at their original fixed tick rate.
 - The browser loads one GLB. The Vite production build still warns about the main JavaScript chunk, which includes Three.js and postprocessing.
 
 ## Blender workflow

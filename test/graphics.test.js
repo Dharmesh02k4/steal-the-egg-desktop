@@ -4,7 +4,11 @@ import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
 import { parseCollection, model, instances, instanceCuller } from '../src/client/collection.js';
 import { buildCharacter, disposeRig, pose, landed } from '../src/client/characterModel.js';
-import { pixelRatio, resolutionController } from '../src/client/renderBudget.js';
+import { createCloudLayer } from '../src/client/clouds.js';
+import { createCameraRig } from '../src/client/camera.js';
+import { buildWorld } from '../src/shared/collision.js';
+import { playbackTick } from '../src/client/playback.js';
+import { defaultQuality, pixelRatio, resolutionController } from '../src/client/renderBudget.js';
 import { CONFIG } from '../src/shared/game.config.ts';
 
 const bytes = await readFile(new URL('../assets/caldera.glb', import.meta.url));
@@ -73,21 +77,76 @@ test('resolution limits both pixel count and device pixel ratio', () => {
   assert.equal(pixelRatio(low, 2160, 3840, 2, .7), ratio * .7);
 });
 
+test('automatic presets do not infer GPU capability from thread count', () => {
+  assert.equal(defaultQuality(true, 12, 8), 'low');
+  assert.equal(defaultQuality(false, 8, 8), 'low');
+  assert.equal(defaultQuality(false, 16, 4), 'low');
+  assert.equal(defaultQuality(false, 16, 8), 'medium');
+});
+
 test('one stall does not resize, sustained load reduces scale and recovery is gradual', () => {
   const c = resolutionController();
   const sample = (n, ms) => { for (let i = 0; i < n; i++) c.sample(ms); };
-  sample(30, 40);
+  sample(20, 16);
   c.sample(1600);
-  sample(25, 40);
+  sample(60, 16);
   assert.equal(c.scale, 1);
-  sample(25, 40);
+  sample(60, 25);
   assert.equal(c.scale, .9);
-  sample(250, 40);
-  assert.equal(c.scale, .7);
-  sample(252, 16);
-  assert.equal(c.scale, .7);
-  sample(63, 16);
-  assert.equal(c.scale, .75);
+  sample(100, 40);
+  assert.equal(c.scale, .6);
+  sample(320, 16);
+  assert.equal(c.scale, .6);
+  sample(96, 16); // Include a partially slow window at the transition.
+  assert.equal(c.scale, .65);
   c.reset();
   assert.equal(c.scale, 1);
+  sample(5, 350);
+  assert.equal(c.scale, .8, 'repeated very slow frames still trigger adaptation');
+  sample(5, 500);
+  assert.equal(c.scale, .6);
+});
+
+test('persistent smoke has a fixed cost at 30, 60 and 144 fps and clears immediately', () => {
+  const layer = createCloudLayer(new THREE.PointsMaterial());
+  const g = layer.points.geometry;
+  for (const fps of [30, 60, 144]) {
+    for (let i = 1; i < 5 * fps; i++) {
+      layer.update([{ x: 1, y: 5, z: 1, t: i / fps }], i / fps);
+      assert.equal(g.drawRange.count, 16);
+    }
+  }
+  layer.update(Array(8).fill({ x: 1, y: 5, z: 0, t: 1 }), 1);
+  assert.equal(g.drawRange.count, 128);
+  assert.ok(g.attributes.position.array.every(Number.isFinite));
+  layer.update([], 2);
+  assert.equal(g.drawRange.count, 0);
+  assert.equal(layer.points.visible, false);
+});
+
+test('landing camera stays stable through 100 ms frames', () => {
+  function sample(fps) {
+    const cam = createCameraRig(new THREE.PerspectiveCamera(), buildWorld({ solids: [] }));
+    cam.land(20);
+    for (let i = 0; i < fps / 2; i++) cam.update(1 / fps, { x: 0, y: 5, z: 0 }, false, false);
+    return cam.dip;
+  }
+  assert.ok(Math.abs(sample(10)) < .01);
+  assert.ok(Math.abs(sample(10) - sample(120)) < 1e-6);
+});
+
+test('remote playback advances smoothly between packets and rebases after stalls', () => {
+  for (const fps of [30, 60, 144]) {
+    let previous = 0;
+    for (let i = 1; i <= fps * 3; i++) {
+      const tick = i * 60 / fps, latest = Math.floor(tick / 2) * 2;
+      const next = playbackTick(previous, 1 / fps, latest, (tick - latest) / 60);
+      assert.ok(Math.abs(next - tick) < 1e-6);
+      previous = next;
+    }
+  }
+  assert.equal(playbackTick(10, .1, 90, 0), 90);
+  assert.equal(playbackTick(96, .1, 90, .2), 96);
+  const late = playbackTick(90, 1 / 60, 88, .01);
+  assert.ok(late > 90.9 && late < 91);
 });

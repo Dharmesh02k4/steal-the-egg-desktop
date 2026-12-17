@@ -166,20 +166,33 @@ export function createRenderer(canvas) {
     budget.reset();
     if (R.composer) resize();
   }
-  let last = performance.now(), acc = 0, frames = 0;
+  // Match the composer's render target and lights, including materials on hidden
+  // meshes (goo, outlines, zones) and those created lazily during a fight.
+  function warmup(extra) {
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(R.composer.inputBuffer);
+    try {
+      renderer.compile(scene, camera);
+      renderer.compile(extra, camera, scene);
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+  }
+  let last = 0, acc = 0, frames = 0;
   function render(dt, time) {
     const status = R.status;
     const now = performance.now(), interval = now - last;
-    if (R.adaptive && budget.sample(interval)) resize();
+    if (R.adaptive && last && !document.hidden && budget.sample(interval)) resize();
     status.uniforms.get('uTime').value = time;
     status.uniforms.get('uInvProj').value.copy(camera.projectionMatrixInverse);
     status.uniforms.get('uInvView').value.copy(camera.matrixWorld);
     renderer.info.reset();
     R.cullProps?.(camera, renderer.shadowMap.enabled);
     R.composer.render(dt);
-    acc += interval; last = now; frames++;
+    if (last) { acc += interval; frames++; }
+    last = now;
     if (acc > 500) { R.fps = (frames * 1000) / acc; acc = 0; frames = 0; }
   }
-  Object.assign(R, { build, setQuality, resize, render, setDof, setAdaptive });
+  Object.assign(R, { build, setQuality, resize, render, setDof, setAdaptive, warmup });
   return R;
 }
