@@ -1,7 +1,7 @@
 // Server-side bots (05-tech §8). They produce the same input commands as people,
 // so movement, cooldowns and rules are identical. Navigation uses the arena graph
 // with jump links on stepping stones and the rope-bridge plank gaps.
-import { CONFIG, DT } from './game.config.ts';
+import { CONFIG, DT, RISE_G, FALL_G } from './game.config.ts';
 import { arena } from './arena.js';
 import { groundHeight, clearLine } from './collision.js';
 import { BTN, ROLE, LIFE, EGG, PHASE, FX, emptyCmd } from './protocol.js';
@@ -92,14 +92,14 @@ export function thinkBot(M, p, W) {
     : p.role === ROLE.PROTECTOR ? protector(M, p, W, B) : hunter(M, p, W, B);
 
   // Movement toward the plan's goal along the nav graph.
-  let mx = 0, mz = 0, sprint = plan.sprint !== false, jump = false;
+  let mx = 0, mz = 0, sprint = plan.sprint !== false && (p.mv.stamina > 30 || plan.urgent || p.egg >= 0), jump = false;
   if (plan.goal) {
-    const st = steer(M, p, W, B, plan.goal, plan.near ?? 0.8, plan.avoidStones || p.egg >= 0 || lvl === 0);
-    mx = st.x; mz = st.z; jump = st.jump; if (st.walk) sprint = false;
+    const st = steer(M, p, W, B, plan.goal, plan.near ?? 0.8, plan.avoidStones || p.egg >= 0 || lvl < 2);
+    mx = st.x; mz = st.z; jump = st.jump; if (st.walk) sprint = false; if (st.sprint && !p.mv.exhausted) sprint = true;
   }
   // Look direction: target if engaging, otherwise travel direction.
   if (plan.aim) {
-    const a = aimAt(p, plan.aim.x, plan.aim.y, plan.aim.z), spread = C.bots.aimSpread[lvl];
+    const a = aimAt(p, plan.aim.x, plan.aim.y, plan.aim.z), spread = C.bots.aimSpread[lvl] * (p.role === ROLE.HUNTER ? C.bots.hunterSpreadMul : 1);
     const wob = sin(B.t * 3.1 + p.seat) * spread, wob2 = cos(B.t * 2.3 + p.seat * 2) * spread * 0.6;
     cmd.yaw = wrap(a.yaw + wob); cmd.pitch = clamp(a.pitch + wob2, -1.2, 1.2);
   } else if (hypot(mx, mz) > 0.1) {
@@ -120,9 +120,11 @@ export function thinkBot(M, p, W) {
   if (plan.slam) b |= BTN.SLAM;
   if (plan.claw) b |= BTN.CLAW;
   if (plan.reload) b |= BTN.RELOAD;
-  // Jump is held for a few ticks so it reaches full height.
-  if (jump) B.jumpHold = 0.25;
-  if (B.jumpHold > 0) { B.jumpHold -= DT; b |= BTN.JUMP; }
+  // Jump: release for a tick if still held, then press and hold so it reaches full height.
+  if (jump && !(B.jumpHold > 0)) {
+    if (p.prevB & BTN.JUMP) b &= ~BTN.JUMP; else B.jumpHold = 0.25;
+  }
+  if (B.jumpHold > 0) { B.jumpHold -= DT; b |= BTN.JUMP; } else if (!jump || (p.prevB & BTN.JUMP)) b &= ~BTN.JUMP;
   cmd.b = b;
   if (plan.weapon !== undefined) cmd.w = plan.weapon;
   // Edge-trigger buttons need a release between presses.
@@ -133,12 +135,13 @@ export function thinkBot(M, p, W) {
 // Follow the nav graph; returns a world-space direction and whether to jump.
 function steer(M, p, W, B, goal, near, avoidStones) {
   const A = arena(), nodes = A.nav.nodes, m = p.mv;
-  const out = { x: 0, z: 0, jump: false, walk: false };
+  const out = { x: 0, z: 0, jump: false, walk: false, sprint: false };
   const dg = hypot(goal.x - m.x, goal.z - m.z);
   if (dg < near) return out;
   B.repath = (B.repath || 0) - DT;
   const goalKey = Math.round(goal.x) + ',' + Math.round(goal.z) + ',' + +avoidStones;
-  if (!B.path || B.repath <= 0 || B.goalKey !== goalKey) {
+  // Never re-plan mid-air: the nearest node is usually the ledge behind us.
+  if (m.grounded && (!B.path || B.repath <= 0 || (B.goalKey !== goalKey && B.repath < 0.9))) {
     const from = nearestNode(nodes, m.x, m.y, m.z, W), to = nearestNode(nodes, goal.x, goal.y ?? m.y, goal.z, W);
     B.path = astar(nodes, from, to, avoidStones) || [to];
     B.idx = 0; B.repath = 1.2 + Math.random() * 0.4; B.goalKey = goalKey;
@@ -173,12 +176,28 @@ function steer(M, p, W, B, goal, near, avoidStones) {
   }
   let dx = tx - m.x, dz = tz - m.z, l = hypot(dx, dz) || 1;
   out.x = dx / l; out.z = dz / l;
+  // In the air: steer to land on the target (brake instead of overshooting small stones).
+  if (!m.grounded && (link === 'jump' || target.tag === 'stone')) {
+    const ty = target.y ?? m.y;
+    let tLand;
+    if (m.vy > 0) { const up = m.vy / RISE_G, apex = m.y + (m.vy * m.vy) / (2 * RISE_G); tLand = up + sqrt(Math.max(0, 2 * (apex - ty)) / FALL_G) + 0.07; }
+    else { const disc = m.vy * m.vy + 2 * FALL_G * (m.y - ty); tLand = disc > 0 ? (m.vy + sqrt(disc)) / FALL_G : 0.1; }
+    const ddx = target.x - m.x, ddz = target.z - m.z, k = 1 / Math.max(0.12, tLand) / CONFIG.move.sprint;
+    out.x = clamp(ddx * k, -1, 1); out.z = clamp(ddz * k, -1, 1);
+    const l = hypot(out.x, out.z); if (l > 1) { out.x /= l; out.z /= l; }
+    return out;
+  }
   // Jumps: take off at the edge (no ground ahead) or when the next node is higher.
+  if (link === 'jump') out.sprint = true;
   if (link === 'jump' || (target.y ?? m.y) > m.y + 0.45) {
     const ax = m.x + out.x * 0.45, az = m.z + out.z * 0.45;
     const g = groundHeight(W, ax, az, m.y + 0.3);
     const dropAhead = g < m.y - 0.5;
     const rise = (target.y ?? m.y) - m.y, d2 = hypot(target.x - m.x, target.z - m.z);
+    if (link === 'jump' && m.grounded && (m.exhausted || m.stamina < 20) && hypot(target.x - m.x, target.z - m.z) > 1.5) {
+      // Catch our breath before a sprint-only gap.
+      if (dropAhead || groundHeight(W, m.x + out.x * 0.9, m.z + out.z * 0.9, m.y + 0.3) < m.y - 0.5) { out.x = out.z = 0; return out; }
+    }
     if (m.grounded && (dropAhead || (rise > 0.45 && d2 < 2.2 + rise))) out.jump = true;
     // Slow down when lined up badly with a jump.
     if (link === 'jump' && !m.grounded) out.walk = false;
@@ -286,7 +305,8 @@ function activeZone(M, p) {
     if (z.state === 3) continue;
     const soon = z.state === 0 ? z.opensAt - M.t : 0;
     if (soon > 20) continue;
-    const d = hypot(z.x - p.mv.x, z.z - p.mv.z) + soon * 4 + (z.state === 2 ? 25 : 0);
+    // A closing zone is a trap: move on to the next one during the overlap.
+    const d = hypot(z.x - p.mv.x, z.z - p.mv.z) + soon * 4 + (z.state === 2 ? 400 : 0);
     if (d < bd) { bd = d; best = z; }
   }
   return best;
@@ -356,13 +376,17 @@ function hunter(M, p, W, B) {
     if (z) plan.goal = { x: z.x + sin(B.t * 0.3 + p.seat) * 8, y: C.arena.ground, z: z.z + cos(B.t * 0.3 + p.seat) * 8 };
     plan.sprint = false;
   }
-  // Shoot the nearest visible Stealer (with lead and spread).
-  const range = C.bots.fireRange[lvl] + 6;
+  // Shoot the nearest visible Stealer (with lead and spread), in short bursts.
+  const range = C.bots.hunterRange[lvl];
   const foe = nearestEnemy(M, p, W, (q) => q.role === ROLE.STEALER && alive(q) && !q.zone && q.fx[FX.PROTECT] <= 0, range, B, lvl);
   if (foe && !plan.interact) {
     const d = dist(p, foe);
     plan.aim = chest(foe, d / H.blasterSpeed);
-    if (p.ammo > 0 && p.reload <= 0) plan.fire = true;
+    B.pause = (B.pause || 0) - DT;
+    if (p.ammo > 0 && p.reload <= 0 && B.pause <= 0) {
+      plan.fire = true;
+      if (p.cd.blaster <= 0) { B.shots = (B.shots || 0) + 1; if (B.shots >= C.bots.burst[lvl]) { B.shots = 0; B.pause = C.bots.burstPause[lvl]; } }
+    }
     if (d < H.clawRange && p.cd.claw <= 0) plan.claw = true;
     if (d < 3.5 && p.cd.slam <= 0 && p.mv.grounded && lvl > 0) plan.slam = true;
     if (d > 6 && d < 10 && p.mv.dashCd <= 0 && lvl === 2) plan.dash = true;

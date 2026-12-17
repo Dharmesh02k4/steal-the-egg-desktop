@@ -124,7 +124,12 @@ export function stepMovement(m, cmd, mods, world, dt = DT) {
   } else {
     // ---- Horizontal acceleration ----
     const top = (mods.crawl ? CONFIG.down.crawlSpeed : m.sprinting ? M.sprint : M.walk) * mods.speedMul;
-    const tx = wx * top, tz = wz * top;
+    let tx = wx * top, tz = wz * top;
+    // Airborne: holding a direction keeps momentum above top speed (steer, don't brake).
+    if (!grounded && wl > 0.01) {
+      const sp = hypot(m.vx, m.vz), tl = top * wl;
+      if (sp > tl && (m.vx * wx + m.vz * wz) > 0) { const k = sp / tl; tx *= k; tz *= k; }
+    }
     let rate = (wl > 0.01 ? M.accel : M.decel) * (grounded ? 1 : m.knocked ? M.knockAirControl : M.airControl);
     if (!mods.canMove && grounded) rate = 1e9; // stuck: feet glued
     const dvx = tx - m.vx, dvz = tz - m.vz, dl = hypot(dvx, dvz), step = rate * dt;

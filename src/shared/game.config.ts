@@ -109,6 +109,9 @@ export const CONFIG = {
     reaction: [0.6, 0.35, 0.18],
     aimSpread: [0.12, 0.06, 0.025],
     fireRange: [14, 20, 24],
+    hunterRange: [11, 15, 19], // Ember Blaster engagement distance per difficulty
+    hunterSpreadMul: 2.4, // Hunters spray; Stealer guns are single, deliberate shots
+    burst: [2, 3, 5], burstPause: [1.1, 0.8, 0.5], // shots before a breather
     names: ['Ash', 'Basalt', 'Cinder', 'Dune', 'Ember', 'Flint', 'Garnet', 'Hale'],
   },
 
