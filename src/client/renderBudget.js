@@ -34,8 +34,10 @@ export function resolutionController() {
       // Cut pixel cost quickly below ~28 fps. Recover slowly to avoid repeatedly
       // reallocating framebuffers when the GPU is right at its limit.
       if (mean < 36 && streak > -2 && streak < 12) return false;
+      // A 60 ms frame would still take ~38 ms at 80% scale even with perfect
+      // pixel scaling. Skip that intermediate framebuffer allocation entirely.
       const change = mean >= 36 ? -.2 : streak < 0 ? -.1 : .05;
-      const next = Math.max(.6, Math.min(1, Math.round((scale + change) * 20) / 20));
+      const next = mean >= 60 ? .6 : Math.max(.6, Math.min(1, Math.round((scale + change) * 20) / 20));
       streak = 0;
       if (next === scale) return false;
       scale = next;

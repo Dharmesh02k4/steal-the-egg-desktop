@@ -101,9 +101,15 @@ test('one stall does not resize, sustained load reduces scale and recovery is gr
   assert.equal(c.scale, .65);
   c.reset();
   assert.equal(c.scale, 1);
-  sample(5, 350);
-  assert.equal(c.scale, .8, 'repeated very slow frames still trigger adaptation');
-  sample(5, 500);
+  sample(13, 40);
+  assert.equal(c.scale, .8);
+});
+
+test('extremely slow frames need only one framebuffer resize', () => {
+  const c = resolutionController();
+  let resizes = 0;
+  for (let i = 0; i < 30; i++) if (c.sample(350)) resizes++;
+  assert.equal(resizes, 1);
   assert.equal(c.scale, .6);
 });
 
