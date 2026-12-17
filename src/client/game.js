@@ -68,6 +68,7 @@ export function mountGame() {
     braziers.forEach((l) => { l.visible = q.shadow >= 2048; });
     F?.setScale(q.particles); F?.setLights(q.shadow >= 2048);
     PL && (PL.high = q.shadow >= 4096);
+    R.onQualityWorld?.(q);
   };
   R.onQuality = applyQuality;
   let F = null, PL = null;
@@ -472,7 +473,7 @@ export function mountGame() {
     else if (mode === 'final') views = finalFrame(dt);
     else if (mode === 'match' && S?.view) views = matchFrame(dt);
     updateFx(F, mode === 'match' ? fxView() : null, dt, fxOpts);
-    if (views) PL.update(views, { fx: F, t: time, dt, me: mode === 'match' ? S?.me : -1, myTeam: mode === 'match' ? teamOf(S?.me) : null, camera, eruption: 1, emotes, phase: S?.view?.phase, menu: mode !== 'match', aiming, noTags: mode !== 'match' || !!cine, hidden: (i) => mode === 'menu' && i >= menuLineup.length });
+    if (views) PL.update(views, { fx: F, realShadows: R.preset.shadow > 0, t: time, dt, me: mode === 'match' ? S?.me : -1, myTeam: mode === 'match' ? teamOf(S?.me) : null, camera, eruption: 1, emotes, phase: S?.view?.phase, menu: mode !== 'match', aiming, noTags: mode !== 'match' || !!cine, hidden: (i) => mode === 'menu' && i >= menuLineup.length });
     F.ambient(camera.position, dt, mode === 'match' ? eruption : 0.15);
     F.braziers(W.braziers, dt);
     updateWorld(W, time, S?.view?.lava ?? CONFIG.arena.lava);

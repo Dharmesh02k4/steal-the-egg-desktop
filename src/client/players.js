@@ -1,5 +1,6 @@
 // Characters in the scene: rigs, guns, name tags, outlines and per-frame posing.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildCharacter, disposeRig, pose, kick, landed, TEAM_COLORS, EMBER } from './characterModel.js';
 import { ROLE, LIFE } from '../shared/protocol.js';
 import { CONFIG } from '../shared/game.config.ts';
@@ -12,7 +13,7 @@ function gunModel(kind) {
   const add = (geo, m, x, y, z, rx = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.x = rx; o.castShadow = true; g.add(o); return o; };
   if (kind === 0) { // Glue Gun: pressurised tank + nozzle
     add(new THREE.BoxGeometry(0.07, 0.09, 0.26), dark, 0, 0, 0.05);
-    add(new THREE.CylinderGeometry(0.055, 0.055, 0.18, 16), new THREE.MeshPhysicalMaterial({ color: 0xffd21f, roughness: 0.1, transmission: 0.3, thickness: 0.1, emissive: 0x4a3200 }), 0, 0.085, 0.03, Math.PI / 2);
+    add(new THREE.CylinderGeometry(0.055, 0.055, 0.18, 16), new THREE.MeshStandardMaterial({ color: 0xffd21f, roughness: 0.1, metalness: 0, emissive: 0x6a4800, transparent: true, opacity: 0.9 }), 0, 0.085, 0.03, Math.PI / 2);
     add(new THREE.CylinderGeometry(0.02, 0.035, 0.16, 12), brass, 0, 0, 0.24, Math.PI / 2);
     add(new THREE.BoxGeometry(0.04, 0.1, 0.05), grip, 0, -0.08, -0.02);
   } else if (kind === 1) { // Smoke launcher: revolving drum
@@ -32,7 +33,28 @@ function gunModel(kind) {
     add(new THREE.BoxGeometry(0.1, 0.02, 0.2), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 1.4, 0.2) }), 0, 0.065, 0.06);
     add(new THREE.BoxGeometry(0.04, 0.11, 0.05), grip, 0, -0.09, -0.02);
   }
-  return g;
+  return mergeGun(g);
+}
+// One lit mesh (vertex colours + per-vertex roughness/metalness via colour) and at most one emissive mesh.
+const gunMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.75 });
+function mergeGun(g) {
+  g.updateMatrixWorld(true);
+  const lit = [], glow = [];
+  let glowMat = null;
+  g.children.forEach((o) => {
+    const geo = o.geometry.clone().applyMatrix4(o.matrix);
+    for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal') geo.deleteAttribute(k);
+    const isGlow = o.material.isMeshBasicMaterial || (o.material.emissive && o.material.emissive.getHex() > 0) || o.material.transmission;
+    if (isGlow) { glow.push(geo); glowMat = o.material; return; }
+    const c = o.material.color, n = geo.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    lit.push(geo);
+  });
+  const out = new THREE.Group();
+  const a = new THREE.Mesh(mergeGeometries(lit.map((x) => x.index ? x.toNonIndexed() : x)), gunMat); a.castShadow = true; out.add(a);
+  if (glow.length) out.add(new THREE.Mesh(mergeGeometries(glow.map((x) => x.index ? x.toNonIndexed() : x)), glowMat));
+  return out;
 }
 let shadowTex;
 function blobShadow() {
@@ -159,6 +181,7 @@ export function createPlayers(R, labelsEl) {
         r.xray.material.uniforms.uColor.value.setHex(v.reveal && e.team !== o.myTeam ? 0xffc23a : v.life === LIFE.DOWNED ? 0xff4040 : TEAM_COLORS[e.team]);
         r.xray.material.uniforms.uAlpha.value = 0.75;
       }
+      e.shadow.visible = !o.realShadows;
       e.shadow.position.set(v.x, (v.ground ?? v.y) + 0.03, v.z);
       e.shadow.material.opacity = v.grounded ? 1 : 0.4;
       // Name tag.

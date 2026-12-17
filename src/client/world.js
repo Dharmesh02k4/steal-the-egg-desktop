@@ -97,7 +97,7 @@ function rockColumn(r, top, bottom, seed, segs = 48, taper = 0.45) {
 }
 function boulderGeo(r, h, seed) {
   // Shared vertices so displacement stays watertight and normals are smooth.
-  const g = mergeVertices(new THREE.IcosahedronGeometry(1, 4).deleteAttribute('normal').deleteAttribute('uv')), p = g.attributes.position, v = new THREE.Vector3();
+  const g = mergeVertices(new THREE.IcosahedronGeometry(1, 3).deleteAttribute('normal').deleteAttribute('uv')), p = g.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const n = N3(v.x * 1.7 + seed, v.y * 1.7, v.z * 1.7) + N3(v.x * 5 + seed, v.y * 5, v.z * 5) * 0.25;
@@ -147,7 +147,7 @@ export function buildWorld(R, tex) {
     if (s.invisible) continue;
     switch (s.kind) {
       case 'island': case 'stone': case 'ledge': {
-        const segs = s.r > 12 ? 112 : s.r > 4 ? 56 : 24;
+        const segs = s.r > 12 ? 96 : s.r > 4 ? 48 : 20;
         B.add('rock', rockColumn(s.r, s.top, s.kind === 'island' ? -7 : s.bottom === -9 ? -5 : s.bottom, s.seed || 1, segs, s.kind === 'island' ? 0.4 : 0.55), { x: s.x, z: s.z });
         break;
       }
@@ -329,11 +329,11 @@ export function buildWorld(R, tex) {
   // Scattered rubble on island tops (instanced).
   const pebbleGeo = mergeVertices(new THREE.IcosahedronGeometry(1, 1).deleteAttribute('normal').deleteAttribute('uv'));
   { const p = pebbleGeo.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.75 + N3(p.getX(i) * 2, p.getY(i) * 2, p.getZ(i) * 2) * 0.5; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); } pebbleGeo.computeVertexNormals(); }
-  const pebbles = new THREE.InstancedMesh(pebbleGeo, mats.rock, 360);
+  const pebbles = new THREE.InstancedMesh(pebbleGeo, mats.rock, 220);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
   let n = 0;
   const islands = A.solids.filter((s) => s.kind === 'island');
-  while (n < 360) {
+  while (n < 220) {
     const s = islands[(rand() * islands.length) | 0], a = rand() * Math.PI * 2, rr = s.r * (0.82 + rand() * 0.17);
     const x = s.x + Math.cos(a) * rr, z = s.z + Math.sin(a) * rr, k = 0.04 + rand() * rand() * 0.16;
     pos.set(x, s.top + k * 0.1, z); q.setFromEuler(new THREE.Euler(rand() * 0.6, rand() * 3, rand() * 0.6)); sc.set(k * (1 + rand()), k * 0.45, k * (0.8 + rand() * 0.5));
@@ -341,6 +341,8 @@ export function buildWorld(R, tex) {
   }
   pebbles.castShadow = true; pebbles.receiveShadow = true;
   root.add(pebbles);
+  R.onQualityWorld = (q) => { pebbles.visible = q.lod > 0; };
+  R.onQualityWorld(R.preset);
 
   const lava = createLava(R.quality);
   root.add(lava);
@@ -350,7 +352,7 @@ export function buildWorld(R, tex) {
   root.add(backdrop);
 
   R.scene.add(root);
-  return { root, lava, sky, mats, braziers, vents, pedestals, lights, triangles: tris + 360 * 20 };
+  return { root, lava, sky, mats, braziers, vents, pedestals, lights, triangles: tris + 220 * 80 };
 }
 
 export function updateWorld(W, t, lavaLevel) {

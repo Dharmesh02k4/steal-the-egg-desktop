@@ -15,7 +15,7 @@ vec2 vor(vec2 x){ vec2 i = floor(x), f = fract(x); float d1 = 8., d2 = 8.;
 `;
 
 export function createLava(quality) {
-  const seg = quality === 'low' ? 32 : 96;
+  const seg = quality === 'low' ? 32 : 64;
   const geo = new THREE.PlaneGeometry(900, 900, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const mat = new THREE.ShaderMaterial({

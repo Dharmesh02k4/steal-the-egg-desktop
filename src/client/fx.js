@@ -100,8 +100,8 @@ void main(){ vec4 t = texture2D(tex, gl_PointCoord); gl_FragColor = vec4(vC.rgb 
 // ---------------- eggs ----------------
 function eggGeometry(h = 0.6) {
   const pts = [];
-  for (let i = 0; i <= 32; i++) { const t = i / 32, a = t * Math.PI; pts.push(new THREE.Vector2(Math.sin(a) * (0.36 + 0.06 * Math.cos(a)) * h, -Math.cos(a) * 0.5 * h)); }
-  return new THREE.LatheGeometry(pts, 48);
+  for (let i = 0; i <= 24; i++) { const t = i / 24, a = t * Math.PI; pts.push(new THREE.Vector2(Math.sin(a) * (0.36 + 0.06 * Math.cos(a)) * h, -Math.cos(a) * 0.5 * h)); }
+  return new THREE.LatheGeometry(pts, 36);
 }
 function eggMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: 0xffc23a, roughness: 0.28, metalness: 0.35, emissive: 0xff8a10, emissiveIntensity: 1 });

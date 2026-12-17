@@ -304,6 +304,8 @@ function bake(parts, mat) {
   const v = new V(), n = new V(), nm = new T.Matrix3();
   root.traverse((o) => {
     if (!o.isMesh) return;
+    // v1 showed the scarf only on the Crow; it is not part of the v2 characters.
+    for (let a = o.parent; a; a = a.parent) if (a === parts.scarf) return;
     let g = o.parent; while (g && !boneOf.has(g)) g = g.parent;
     const bi = boneOf.get(g), geo = o.geometry, pos = geo.attributes.position, nor = geo.attributes.normal, col = geo.attributes.color;
     if (!nor) geo.computeVertexNormals();
