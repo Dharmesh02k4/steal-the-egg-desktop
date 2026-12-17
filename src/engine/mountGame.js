@@ -1179,18 +1179,20 @@ function runAI(p){
 }
 function guardAI(c){
  let off=options.level;
- const on=c.axis;
  if(tick>=c.commit || (c.center>34&&c.target?.near) || human.ping===120){
   c.target=chooseGuardTarget(c,runners,human,crowLines,crowLineEnd,off,tick);
   c.commit=tick+(c.target.lure?35:c.target.near?[37,20,12][off]:[45,30,22][off])
  }
- let a=c.target.axis,val=c.target.value,dir=a===on?val-c[a]:-c[on];
- if(on!==a&&abs(c[on])<.065){c[on]=0;c.vx=c.vz=0;c.axis=a;on=a;dir=val}
+ const {axis,value}=c.target;
+ if(c.axis!==axis&&abs(c[c.axis])<.065){
+  c[c.axis]=0;c.vx=c.vz=0;c.axis=axis;
+ }
+ const dir=c.axis===axis?value-c[axis]:-c[c.axis];
  let v=clamp(dir*6,-1,1)*(c.target.near?[2.8,3.72,4.8][off]:3.23);
  const possible=nearest(c);
  if(!possible)c.aiTag=0;else c.aiTag++;
  let reaction=(possible===human?[31,11,5]:[43,32,24])[off];
- return {dx:on==='x'?v:0,dz:on==='z'?v:0,tag:!!possible&&c.aiTag>=reaction&&tick>95}
+ return {dx:c.axis==='x'?v:0,dz:c.axis==='z'?v:0,tag:!!possible&&c.aiTag>=reaction&&tick>95}
 }
 function advance(p,input){
  let {dx,dz,jump}=input;
