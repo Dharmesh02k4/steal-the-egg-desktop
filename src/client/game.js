@@ -10,7 +10,7 @@ import { createRenderer } from './renderer.js';
 import { bakeTextures, worldUniforms } from './materials.js';
 import { buildWorld, updateWorld } from './world.js';
 import { skyEnvironment, skyUniforms } from './lavaSky.js';
-import { createFx, updateFx, localShot, impactFx, fxEvent } from './fx.js';
+import { createFx, updateFx, localShot, impactFx, fxEvent, colorblind } from './fx.js';
 import { createPlayers } from './players.js';
 import { createCameraRig } from './camera.js';
 import { createInput, DEFAULT_KEYS } from './input.js';
@@ -503,11 +503,12 @@ export function mountGame() {
   }
   function lobbyFrame() {
     if (camera.fov !== 48) { camera.fov = 48; camera.updateProjectionMatrix(); }
-    camera.position.set(0, A.altar.y + 2.1, 8.6 + Math.sin(time * 0.2) * 0.2); camera.lookAt(0, A.altar.y + 1.15, 0);
+    camera.position.set(0, A.altar.y + 1.75, 7.4 + Math.sin(time * 0.2) * 0.15); camera.lookAt(0, A.altar.y + 1.55, 0);
+    const nA = lobbyLineup.filter((l) => l.team === 'A').length;
     return lobbyLineup.map((l, i) => {
-      const x = (i - 3.5) * 1.12 + (i >= 4 ? 0.6 : -0.6);
+      const k = l.team === 'A' ? i : i - nA, x = l.team === 'A' ? -0.75 - k * 0.82 : 0.75 + k * 0.82;
       emotes[i] = lobbyReady[i] ? (Math.floor(time / 4 + i) % 3 === 0 ? 'win' : null) : null;
-      return { x, y: A.altar.y, z: 0.6 - Math.abs(i - 3.5) * 0.12, facing: Math.atan2(-x * 0.15, 1), vx: 0, vz: 0, vy: 0, grounded: true, life: 0, role: 0, weapon: 0, act: 0, egg: -1, yaw: 0, pitch: 0, flags: 1 };
+      return { x, y: A.altar.y, z: 0.9 - k * 0.35, facing: Math.atan2(-x * 0.12, 1), vx: 0, vz: 0, vy: 0, grounded: true, life: 0, role: 0, weapon: 0, act: 0, egg: -1, yaw: 0, pitch: 0, flags: 1 };
     });
   }
   function finalFrame() {
@@ -551,7 +552,7 @@ export function mountGame() {
     lerpU('uRed', P2 && stealer && f.life === LIFE.ALIVE && !f.zone ? 1 : 0, 3);
     lerpU('uGreen', P2 && stealer && f.zone ? 1 : 0, 3);
     lerpU('uEruption', M.phase >= PHASE.ERUPTION && M.phase !== PHASE.END ? 1 : eruption, 1);
-    st.get('uCB').value = prefs.colorblind ? 1 : 0;
+    st.get('uCB').value = prefs.colorblind ? 1 : 0; colorblind.value = prefs.colorblind ? 1 : 0;
     st.get('uLava').value = M.lava;
     // Camera: cinematic, spectating, pre-round overview or shoulder.
     const dead = f.life === LIFE.RESPAWNING || f.life === LIFE.ELIMINATED || f.life === LIFE.ESCAPED;

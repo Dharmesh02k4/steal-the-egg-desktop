@@ -1,6 +1,6 @@
 // Arena visuals built from the same primitives as collision (shared/arena.js), merged per material.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { arena } from '../shared/arena.js';
 import { CONFIG } from '../shared/game.config.ts';
 import { surfaceMaterial, worldUniforms } from './materials.js';
@@ -96,11 +96,12 @@ function rockColumn(r, top, bottom, seed, segs = 48, taper = 0.45) {
   return geo;
 }
 function boulderGeo(r, h, seed) {
-  const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position, v = new THREE.Vector3();
+  // Shared vertices so displacement stays watertight and normals are smooth.
+  const g = mergeVertices(new THREE.IcosahedronGeometry(1, 4).deleteAttribute('normal').deleteAttribute('uv')), p = g.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
-    const n = N3(v.x * 1.7 + seed, v.y * 1.7, v.z * 1.7);
-    v.multiplyScalar(0.8 + n * 0.45);
+    const n = N3(v.x * 1.7 + seed, v.y * 1.7, v.z * 1.7) + N3(v.x * 5 + seed, v.y * 5, v.z * 5) * 0.25;
+    v.multiplyScalar(0.78 + n * 0.42);
     v.y = v.y < 0 ? v.y * 0.6 : v.y;
     p.setXYZ(i, v.x * r, (v.y + 0.55) * (h / 1.5), v.z * r);
   }
@@ -326,7 +327,8 @@ export function buildWorld(R, tex) {
   const tris = B.build(mats, root);
 
   // Scattered rubble on island tops (instanced).
-  const pebbleGeo = new THREE.IcosahedronGeometry(1, 0);
+  const pebbleGeo = mergeVertices(new THREE.IcosahedronGeometry(1, 1).deleteAttribute('normal').deleteAttribute('uv'));
+  { const p = pebbleGeo.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.75 + N3(p.getX(i) * 2, p.getY(i) * 2, p.getZ(i) * 2) * 0.5; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); } pebbleGeo.computeVertexNormals(); }
   const pebbles = new THREE.InstancedMesh(pebbleGeo, mats.rock, 360);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
   let n = 0;

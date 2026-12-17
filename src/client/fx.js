@@ -122,6 +122,7 @@ float eh(vec3 p){ p = fract(p * .3183 + .1); p *= 17.; return fract(p.x * p.y * 
   return m;
 }
 
+export const colorblind = { value: 0 };
 export function createFx(R, quality) {
   const scene = R.scene, A = arena();
   const add = new Particles(scene, 2600, true, 'spark');
@@ -156,15 +157,16 @@ export function createFx(R, quality) {
   const puddleMat = new THREE.MeshStandardMaterial({ color: 0xf2c014, roughness: 0.05, metalness: 0.1, emissive: 0x3a2800, transparent: true, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -2 });
   // Zone domes.
   const domeMat = () => new THREE.ShaderMaterial({
-    uniforms: { uTime: worldUniforms.uTime, uWarn: { value: 0 }, uColor: { value: new THREE.Color(0.25, 1, 0.82) }, uOpen: { value: 0 } },
+    uniforms: { uTime: worldUniforms.uTime, uWarn: { value: 0 }, uColor: { value: new THREE.Color(0.25, 1, 0.82) }, uOpen: { value: 0 }, uCB: colorblind },
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP; void main(){ vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform float uTime, uWarn, uOpen; uniform vec3 uColor; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+    fragmentShader: `uniform float uTime, uWarn, uOpen, uCB; uniform vec3 uColor; varying vec3 vN; varying vec3 vV; varying vec3 vP;
 void main(){ float f = pow(1. - abs(dot(normalize(vN), normalize(vV))), 2.2);
   vec2 g = vec2(atan(vP.z, vP.x) * 4.0, vP.y * 2.2);
   vec2 cell = abs(fract(g + vec2(.5 * floor(g.y), 0.)) - .5);
   float hex = smoothstep(.46, .5, max(cell.x * 1.15, cell.y)) * .35 + smoothstep(.97, 1., fract(vP.y * .7 - uTime * .25)) * .6;
   float base = smoothstep(1.2, 0., vP.y) * .5;
+  hex += uCB * step(.55, fract((atan(vP.z, vP.x) * 6. + vP.y * 3.) )) * .35; // colorblind: diagonal stripes
   float flick = uWarn > .5 ? .55 + .45 * step(.5, fract(uTime * 3.)) : 1.;
   vec3 c = mix(uColor, vec3(1., .3, .2), uWarn * .6);
   gl_FragColor = vec4(c * (f * .7 + hex * .18 + base) * flick * uOpen * .8, 1.); }`,

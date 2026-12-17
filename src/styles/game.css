@@ -93,8 +93,8 @@ kbd { font-family: var(--hud); font-size: 0.78em; padding: 1px 6px; border-radiu
 .lobbyTop small { display: block; font-family: var(--hud); letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute); font-size: 12px; }
 .roomCode { background: none; border: 0; padding: 0; font-family: var(--hud); font-weight: 700; font-size: 38px; letter-spacing: 0.22em; color: var(--gold2); text-shadow: 0 0 22px rgba(255, 180, 80, 0.4); }
 .wire { font-size: 13px; color: var(--good); } .copied { color: var(--gold2); font-size: 14px; min-width: 90px; }
-.teams { margin-top: auto; display: grid; grid-template-columns: 1fr auto 1fr; gap: 16px; align-items: end; }
-.vs { font-family: var(--display); font-size: 28px; color: var(--gold); opacity: 0.8; padding-bottom: 80px; }
+.teams { margin-top: auto; display: grid; grid-template-columns: minmax(280px, 340px) 1fr minmax(280px, 340px); gap: 16px; align-items: end; }
+.vs { font-family: var(--display); font-size: 34px; color: var(--gold); opacity: 0.85; text-align: center; padding-bottom: 24px; text-shadow: 0 0 24px rgba(255, 150, 60, 0.6); }
 .teamCol { display: flex; flex-direction: column; gap: 8px; }
 .teamHead { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-size: 22px; letter-spacing: 0.1em; text-transform: uppercase; padding: 0 6px; }
 .teamHead small { font-family: var(--ui); font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--mute); margin-right: auto; }
@@ -301,12 +301,38 @@ kbd { font-family: var(--hud); font-size: 0.78em; padding: 1px 6px; border-radiu
 .tb.w { position: static; width: 50px; height: 50px; }
 .tb.menuBtn { right: 40%; top: 16px; width: 48px; height: 48px; }
 @media (pointer: coarse) {
-  #kit { right: auto; left: 50%; transform: translateX(-50%); bottom: auto; top: 108px; scale: 0.72; }
-  #mapBox { top: 8px; right: 8px; } #minimap { width: 130px; height: 130px; }
-  #killfeed { top: 70px; max-width: 260px; } .kf { font-size: 12px; }
-  #bars { bottom: 12px; width: min(300px, 50vw); }
-  #hudTop { top: 6px; scale: 0.82; }
-  #netTag { top: 150px; right: 10px; }
+  #hudTop { top: 6px; scale: 0.78; transform-origin: top center; }
+  #mapBox { top: 8px; right: 8px; padding: 5px; } #minimap { width: 112px; height: 112px; }
+  #netTag { top: 126px; right: 12px; font-size: 11px; }
+  #killfeed { top: 92px; left: 10px; max-width: 58vw; gap: 4px; } .kf { font-size: 12px; padding: 4px 9px; }
+  #kit { right: auto; left: 10px; bottom: auto; top: auto; transform: none; scale: 0.6; transform-origin: top left; position: absolute; top: 210px; }
+  .kit { flex-direction: column; gap: 22px; }
+  #bars { bottom: 8px; width: min(300px, 52vw); left: 50%; }
+  .tb.menuBtn { left: 12px; right: auto; top: 46px; width: 42px; height: 42px; }
+  #announce b { font-size: 34px; } #announce small { font-size: 15px; }
+  #statusBox { top: 40%; }
+  .nametag { font-size: 12px; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .scoreChip { display: none; }
+  #hudTop { top: 4px; }
+  #mapBox { top: 84px; }
+  #netTag { top: 202px; }
+  #kit { top: 150px; }
+  #killfeed { top: 96px; left: 66px; max-width: 46vw; }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  #kit { top: 64px; scale: 0.5; }
+  .kit { flex-direction: row; }
+  #killfeed { top: 104px; max-width: 34vw; }
+  .tb { width: 60px; height: 60px; font-size: 12px; }
+  .tb.fire { width: 78px; height: 78px; right: 22px; bottom: 96px; }
+  .tb.jump { right: 108px; bottom: 26px; } .tb.dash { right: 22px; bottom: 16px; } .tb.act { right: 112px; bottom: 108px; }
+  .tb.toss { right: 186px; bottom: 44px; width: 50px; height: 50px; }
+  .wheel { right: 194px; bottom: 112px; } .tb.w { width: 44px; height: 44px; }
+  .hud[data-mode=hunter] .tb.slam { right: 186px; bottom: 112px; } .hud[data-mode=hunter] .tb.claw { right: 112px; bottom: 186px; }
+  #stick { top: 66%; left: 110px; }
+  .tb.menuBtn { top: auto; bottom: 104px; left: 34px; }
 }
 @media (max-width: 720px) {
   .grid2 { grid-template-columns: 1fr; }
