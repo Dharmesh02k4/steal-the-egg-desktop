@@ -1,0 +1,359 @@
+// Arena visuals built from the same primitives as collision (shared/arena.js), merged per material.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { arena } from '../shared/arena.js';
+import { CONFIG } from '../shared/game.config.ts';
+import { surfaceMaterial, worldUniforms } from './materials.js';
+import { createLava, createSky, createBackdrop, mulberry } from './lavaSky.js';
+
+const G = CONFIG.arena.ground;
+
+// Small 3D value noise for displacement.
+function noise3(seed) {
+  const r = mulberry(seed), perm = new Uint8Array(512), val = new Float32Array(256);
+  for (let i = 0; i < 256; i++) { perm[i] = i; val[i] = r(); }
+  for (let i = 255; i > 0; i--) { const j = (r() * (i + 1)) | 0; [perm[i], perm[j]] = [perm[j], perm[i]]; }
+  for (let i = 0; i < 256; i++) perm[i + 256] = perm[i];
+  const h = (x, y, z) => val[perm[(perm[(perm[x & 255] + y) & 255] + z) & 255]];
+  const s = (t) => t * t * (3 - 2 * t);
+  const n = (x, y, z) => {
+    const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), fx = s(x - X), fy = s(y - Y), fz = s(z - Z);
+    const l = (a, b, t) => a + (b - a) * t;
+    return l(l(l(h(X, Y, Z), h(X + 1, Y, Z), fx), l(h(X, Y + 1, Z), h(X + 1, Y + 1, Z), fx), fy),
+      l(l(h(X, Y, Z + 1), h(X + 1, Y, Z + 1), fx), l(h(X, Y + 1, Z + 1), h(X + 1, Y + 1, Z + 1), fx), fy), fz);
+  };
+  return (x, y, z) => n(x, y, z) * 0.6 + n(x * 2.1, y * 2.1, z * 2.1) * 0.3 + n(x * 4.3, y * 4.3, z * 4.3) * 0.1;
+}
+const N3 = noise3(9);
+
+// Bucketed geometry: local-space attributes are stored before transforming so bricks/wood
+// stay aligned with each rotated piece after merging.
+class Buckets {
+  constructor() { this.map = new Map(); }
+  add(key, geo, { x = 0, y = 0, z = 0, rot = 0, local = false, sway = null } = {}) {
+    geo = geo.index ? geo.toNonIndexed() : geo;
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    if (local) {
+      geo.setAttribute('tpos', geo.attributes.position.clone());
+      geo.setAttribute('tnor', geo.attributes.normal.clone());
+      geo.setAttribute('trot', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count).fill(rot), 1));
+    }
+    if (sway) {
+      const n = geo.attributes.position.count, a = new Float32Array(n * 4);
+      geo.computeBoundingBox();
+      for (let i = 0; i < n; i++) {
+        const lz = geo.attributes.position.getZ(i);
+        a[i * 4] = Math.min(1, Math.max(0, (lz + sway.half + sway.offset) / sway.total));
+        a[i * 4 + 1] = sway.lx; a[i * 4 + 2] = sway.lz; a[i * 4 + 3] = sway.phase;
+      }
+      geo.setAttribute('sway', new THREE.Float32BufferAttribute(a, 4));
+    }
+    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'tpos', 'tnor', 'trot', 'sway'].includes(k)) geo.deleteAttribute(k);
+    geo.rotateY(rot); geo.translate(x, y, z);
+    if (!this.map.has(key)) this.map.set(key, []);
+    this.map.get(key).push(geo);
+  }
+  build(materials, parent) {
+    let tris = 0;
+    for (const [key, list] of this.map) {
+      const geo = mergeGeometries(list, false);
+      list.forEach((g) => g.dispose());
+      geo.computeBoundingSphere();
+      const m = new THREE.Mesh(geo, materials[key]);
+      m.castShadow = key !== 'glow' && key !== 'rope'; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix();
+      m.name = key;
+      parent.add(m);
+      tris += geo.attributes.position.count / 3;
+    }
+    return tris;
+  }
+}
+
+// Rock column: flat walkable top that matches the collision radius, rough flanks that taper into the lava.
+function rockColumn(r, top, bottom, seed, segs = 48, taper = 0.45) {
+  const h = top - bottom, geo = new THREE.CylinderGeometry(r, r * taper, h, segs, Math.max(6, Math.round(h / 1.2)), false);
+  geo.translate(0, bottom + h / 2, 0);
+  const p = geo.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const rr = Math.hypot(v.x, v.z);
+    if (rr < 1e-3) continue;
+    const isTop = Math.abs(v.y - top) < 1e-3;
+    const depth = Math.min(1, (top - v.y) / 2.2);
+    const a = Math.atan2(v.z, v.x);
+    let k = 1;
+    if (isTop) {
+      // Rim stays at the collision edge, cap stays flat.
+      if (rr > r * 0.98) k = 1 - 0.015;
+    } else {
+      const n = N3(Math.cos(a) * 1.4 + seed, v.y * 0.35, Math.sin(a) * 1.4);
+      k = 1 - 0.04 * (1 - depth) + (n - 0.45) * 0.35 * depth;
+      v.y += (N3(a * 3 + seed, v.y, 1) - 0.5) * 0.4 * depth;
+    }
+    p.setXYZ(i, v.x * k, v.y, v.z * k);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+function boulderGeo(r, h, seed) {
+  const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const n = N3(v.x * 1.7 + seed, v.y * 1.7, v.z * 1.7);
+    v.multiplyScalar(0.8 + n * 0.45);
+    v.y = v.y < 0 ? v.y * 0.6 : v.y;
+    p.setXYZ(i, v.x * r, (v.y + 0.55) * (h / 1.5), v.z * r);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+function chipBox(w, h, d, seed, chip = 0.06, segs = [6, 2, 6]) {
+  const g = new THREE.BoxGeometry(w, h, d, ...segs), p = g.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const ex = Math.abs(Math.abs(v.x) - w / 2) < 1e-3, ez = Math.abs(Math.abs(v.z) - d / 2) < 1e-3, ey = v.y < h / 2 - 1e-3;
+    if ((ex || ez) && ey) {
+      const n = N3(v.x * 1.3 + seed, v.y * 1.3, v.z * 1.3);
+      const k = (n - 0.3) * chip;
+      if (ex) v.x -= Math.sign(v.x) * Math.max(0, k);
+      if (ez) v.z -= Math.sign(v.z) * Math.max(0, k);
+    }
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+export function buildWorld(R, tex) {
+  const A = arena(), root = new THREE.Group(), B = new Buckets();
+  const mats = {
+    rock: surfaceMaterial(tex, { kind: 'rock', scale: 0.22, ash: 0.55 }),
+    darkRock: surfaceMaterial(tex, { kind: 'rock', scale: 0.12, ash: 0.15, tint: 0x9a8f88 }),
+    brick: surfaceMaterial(tex, { kind: 'brick', space: 'local', scale: 0.42, ash: 0.35, cracks: 0.4, tint: 0xd9cfc4 }),
+    paving: surfaceMaterial(tex, { kind: 'brick', space: 'local', scale: 0.28, ash: 0.25, cracks: 0.2, tint: 0xb9aea4 }),
+    wood: surfaceMaterial(tex, { kind: 'wood', space: 'local', scale: 0.45, cracks: 0, glow: 0.7, sway: true }),
+    crate: surfaceMaterial(tex, { kind: 'wood', space: 'local', scale: 0.55, cracks: 0, glow: 0.8 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x2b2826, roughness: 0.45, metalness: 1 }),
+    gold: new THREE.MeshStandardMaterial({ color: 0xb9893a, roughness: 0.3, metalness: 1, emissive: 0x2a1200 }),
+    rope: surfaceMaterial(tex, { kind: 'wood', space: 'local', scale: 3, cracks: 0, glow: 0.5, tint: 0xc8a878, sway: true }),
+    glow: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: new THREE.Color(3.2, 1.6, 0.4), roughness: 1 }),
+  };
+  mats.metal.envMapIntensity = 0.6;
+  const rand = mulberry(5);
+  const lights = [], braziers = [], vents = [], pedestals = [];
+
+  for (const s of A.solids) {
+    if (s.invisible) continue;
+    switch (s.kind) {
+      case 'island': case 'stone': case 'ledge': {
+        const segs = s.r > 12 ? 112 : s.r > 4 ? 56 : 24;
+        B.add('rock', rockColumn(s.r, s.top, s.kind === 'island' ? -7 : s.bottom === -9 ? -5 : s.bottom, s.seed || 1, segs, s.kind === 'island' ? 0.4 : 0.55), { x: s.x, z: s.z });
+        break;
+      }
+      case 'walkway': {
+        const g = chipBox(s.hx * 2, s.top + 5, s.hz * 2, s.seed, 0.5, [10, 4, 6]);
+        g.translate(0, (s.top - 5) / 2, 0);
+        B.add('rock', g, { x: s.x, z: s.z, rot: s.rot });
+        break;
+      }
+      case 'tier': case 'altar': {
+        const h = s.top - s.bottom, g = new THREE.CylinderGeometry(s.r, s.r * 1.03, h, 96, 2);
+        g.translate(0, s.bottom + h / 2, 0);
+        B.add('brick', g, { x: s.x, z: s.z, local: true });
+        const lip = new THREE.TorusGeometry(s.r - 0.06, 0.07, 6, 96); lip.rotateX(Math.PI / 2); lip.translate(0, s.top - 0.07, 0);
+        B.add('paving', lip, { x: s.x, z: s.z, local: true });
+        if (s.kind === 'altar') {
+          const band = new THREE.CylinderGeometry(s.r + 0.02, s.r + 0.02, 0.12, 96, 1, true); band.translate(0, s.top - 0.75, 0);
+          B.add('glow', band, { x: s.x, z: s.z });
+        }
+        break;
+      }
+      case 'stairs': {
+        const steps = Math.max(3, Math.round(Math.abs(s.y1 - s.y0) / 0.17)), depth = (s.hz * 2) / steps;
+        for (let i = 0; i < steps; i++) {
+          const topY = s.y0 + ((i + 1) / steps) * (s.y1 - s.y0) - (s.y1 - s.y0) / steps / 2;
+          const h = topY - s.bottom, g = chipBox(s.hx * 2, h, depth + 0.02, i + s.id, 0.04, [2, 1, 1]);
+          g.translate(0, s.bottom + h / 2, -s.hz + depth * (i + 0.5));
+          B.add('brick', g, { x: s.x, z: s.z, rot: s.rot, local: true });
+        }
+        break;
+      }
+      case 'pedestal': {
+        const g = new THREE.CylinderGeometry(s.r * 0.85, s.r, s.top - s.bottom, 24); g.translate(0, (s.top + s.bottom) / 2, 0);
+        B.add('brick', g, { x: s.x, z: s.z, local: true });
+        const cap = new THREE.CylinderGeometry(s.r * 0.78, s.r * 0.78, 0.04, 24); cap.translate(0, s.top + 0.005, 0);
+        B.add('gold', cap, { x: s.x, z: s.z });
+        const rune = new THREE.RingGeometry(s.r * 0.5, s.r * 0.58, 32); rune.rotateX(-Math.PI / 2); rune.translate(0, s.top + 0.03, 0);
+        B.add('glow', rune, { x: s.x, z: s.z });
+        pedestals.push(s);
+        break;
+      }
+      case 'boulder': B.add('rock', boulderGeo(s.r * 1.05, s.top - G + 0.4, s.seed), { x: s.x, y: G - 0.4, z: s.z }); break;
+      case 'pillar': case 'bridgePillar': {
+        const h = s.top - s.bottom, g = new THREE.CylinderGeometry(s.r * 0.92, s.r, h, s.kind === 'pillar' ? 16 : 12, 4);
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const a = Math.atan2(p.getZ(i), p.getX(i)), flute = 1 - 0.05 * Math.max(0, Math.cos(a * 8));
+          let y = p.getY(i);
+          if (y > h / 2 - 1e-3 && s.kind === 'pillar') y -= N3(p.getX(i) * 3, 0, p.getZ(i) * 3 + s.id) * 0.5;
+          p.setXYZ(i, p.getX(i) * flute, y, p.getZ(i) * flute);
+        }
+        g.computeVertexNormals(); g.translate(0, s.bottom + h / 2, 0);
+        B.add('brick', g, { x: s.x, z: s.z, local: true });
+        if (s.kind === 'bridgePillar') {
+          const bowl = new THREE.CylinderGeometry(0.5, 0.25, 0.35, 16, 1, true); bowl.translate(0, s.top + 0.12, 0);
+          B.add('metal', bowl, { x: s.x, z: s.z });
+          const coals = new THREE.CylinderGeometry(0.42, 0.42, 0.05, 16); coals.translate(0, s.top + 0.22, 0);
+          B.add('glow', coals, { x: s.x, z: s.z });
+          braziers.push({ x: s.x, y: s.top + 0.35, z: s.z });
+        }
+        break;
+      }
+      case 'vaultDeck': {
+        const h = s.top - s.bottom, g = chipBox(s.hx * 2, 1.2, s.hz * 2, s.seed, 0.25, [8, 1, 8]);
+        g.translate(0, s.top - 0.6, 0);
+        B.add('paving', g, { x: s.x, z: s.z, rot: s.rot, local: true });
+        const under = rockColumn(Math.hypot(s.hx, s.hz) * 0.82, s.top - 1.1, -7, s.seed, 48, 0.35);
+        B.add('rock', under, { x: s.x, z: s.z });
+        void h;
+        break;
+      }
+      case 'crate': {
+        const w = s.hx * 2, h = s.top - s.bottom;
+        const g = chipBox(w, h, w, s.id, 0.02, [1, 1, 1]); g.translate(0, s.bottom + h / 2, 0);
+        B.add('crate', g, { x: s.x, z: s.z, rot: s.rot, local: true });
+        for (const y of [0.12, h - 0.12]) {
+          const band = new THREE.BoxGeometry(w + 0.04, 0.07, w + 0.04); band.translate(0, s.bottom + y, 0);
+          B.add('metal', band, { x: s.x, z: s.z, rot: s.rot });
+        }
+        break;
+      }
+      case 'ruin': {
+        const h = s.top - s.bottom, g = chipBox(s.hx * 2, h, s.hz * 2, s.seed, 0.12, [6, 4, 2]);
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) if (p.getY(i) > h / 2 - 1e-3) p.setY(i, h / 2 - N3(p.getX(i) * 0.9 + s.id, 0, p.getZ(i)) * 0.25);
+        g.computeVertexNormals(); g.translate(0, s.bottom + h / 2, 0);
+        B.add('brick', g, { x: s.x, z: s.z, rot: s.rot, local: true });
+        break;
+      }
+      case 'bridge': {
+        const len = s.hz * 2, w = s.hx * 2;
+        const deck = chipBox(w, 0.5, len, s.seed, 0.12, [8, 1, 40]); deck.translate(0, s.top - 0.25, 0);
+        B.add('paving', deck, { x: s.x, z: s.z, rot: s.rot, local: true });
+        // Arch underneath: deep at the abutments, slender at mid-span.
+        const arch = new THREE.BoxGeometry(w * 0.86, 1, len, 2, 1, 32), p = arch.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const t = (p.getZ(i) + len / 2) / len, y = p.getY(i);
+          const bottom = -(0.5 + 3.2 * Math.pow(1 - Math.sin(Math.PI * t), 1.6));
+          p.setY(i, y > 0 ? -0.45 : bottom);
+        }
+        arch.computeVertexNormals(); arch.translate(0, s.top, 0);
+        B.add('brick', arch, { x: s.x, z: s.z, rot: s.rot, local: true });
+        break;
+      }
+      case 'rail': {
+        const len = s.hz * 2, posts = Math.floor(len / 1.6);
+        const rail = chipBox(0.32, 0.14, len, s.id, 0.03, [1, 1, 12]); rail.translate(0, s.top - 0.07, 0);
+        B.add('brick', rail, { x: s.x, z: s.z, rot: s.rot, local: true });
+        for (let i = 0; i <= posts; i++) {
+          const post = new THREE.CylinderGeometry(0.09, 0.12, 0.5, 8); post.translate(0, s.top - 0.39, -len / 2 + (i * len) / posts);
+          B.add('brick', post, { x: s.x, z: s.z, rot: s.rot, local: true });
+        }
+        break;
+      }
+      case 'planks': {
+        const len = s.hz * 2, n = Math.floor(len / 0.3), rope = A.ropes[s.rope], phase = s.rope * 1.7;
+        const ropeLen = Math.hypot(rope.b.x - rope.a.x, rope.b.z - rope.a.z);
+        const offset = Math.hypot(s.x - (rope.a.x + rope.b.x) / 2, s.z - (rope.a.z + rope.b.z) / 2) * (Math.sign((s.x - rope.a.x) * rope.dir.x + (s.z - rope.a.z) * rope.dir.z - ropeLen / 2) || 1);
+        const lat = { lx: Math.cos(s.rot), lz: -Math.sin(s.rot) };
+        const sway = { half: 0, offset: ropeLen / 2 + offset, total: ropeLen, phase, ...lat };
+        for (let i = 0; i < n; i++) {
+          const z = -len / 2 + (i + 0.5) * (len / n), g = new THREE.BoxGeometry(s.hx * 2 * (0.93 + rand() * 0.07), 0.07, 0.26);
+          g.rotateZ((rand() - 0.5) * 0.04); g.rotateY((rand() - 0.5) * 0.05);
+          g.translate((rand() - 0.5) * 0.06, s.top - 0.035 - rand() * 0.02, z);
+          B.add('wood', g, { x: s.x, z: s.z, rot: s.rot, local: true, sway });
+        }
+        for (const side of [-1, 1]) {
+          const beam = new THREE.BoxGeometry(0.14, 0.12, len); beam.translate(side * (s.hx - 0.2), s.top - 0.13, 0);
+          B.add('wood', beam, { x: s.x, z: s.z, rot: s.rot, local: true, sway });
+        }
+        break;
+      }
+      default: break;
+    }
+  }
+  // Rope handrails across the whole span (the plank gap stays roped), end posts.
+  A.ropes.forEach((r, i) => {
+    const len = Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z), rot = Math.atan2(r.dir.x, r.dir.z), cx = (r.a.x + r.b.x) / 2, cz = (r.a.z + r.b.z) / 2;
+    const lat = { lx: Math.cos(rot), lz: -Math.sin(rot) }, sway = { half: 0, offset: len / 2, total: len, phase: i * 1.7, ...lat };
+    for (const side of [-1, 1]) {
+      for (const hgt of [1.0, 0.5]) {
+        const pts = [];
+        for (let k = 0; k <= 24; k++) { const t = k / 24; pts.push(new THREE.Vector3(side * 1.12, G + hgt - Math.sin(Math.PI * t) * 0.28, -len / 2 + t * len)); }
+        const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, hgt > 0.8 ? 0.035 : 0.025, 4, false);
+        B.add('rope', tube, { x: cx, z: cz, rot, local: true, sway });
+      }
+      for (let k = 1; k < Math.floor(len / 1.3); k++) {
+        const t = (k * 1.3) / len, sag = Math.sin(Math.PI * t) * 0.28;
+        const v = new THREE.CylinderGeometry(0.015, 0.015, 1.0 - sag, 4); v.translate(side * 1.12, G + (1.0 - sag) / 2, -len / 2 + t * len);
+        B.add('rope', v, { x: cx, z: cz, rot, local: true, sway });
+      }
+      for (const end of [-1, 1]) {
+        const post = new THREE.CylinderGeometry(0.09, 0.11, 1.35, 8); post.translate(side * 1.12, G + 0.6, end * (len / 2 - 0.4));
+        B.add('crate', post, { x: cx, z: cz, rot, local: true });
+      }
+    }
+  });
+  // Geyser vents and vault circles.
+  for (const isle of A.isles) {
+    const g = isle.geyser, ring = new THREE.TorusGeometry(1.25, 0.32, 8, 32); ring.rotateX(Math.PI / 2); ring.scale(1, 0.45, 1); ring.translate(0, G + 0.03, 0);
+    B.add('darkRock', ring, { x: g.x, z: g.z });
+    const core = new THREE.CircleGeometry(1.0, 32); core.rotateX(-Math.PI / 2); core.translate(0, G + 0.02, 0);
+    B.add('glow', core, { x: g.x, z: g.z });
+    vents.push(g);
+  }
+  for (const v of A.vaults) {
+    const ring = new THREE.RingGeometry(v.circleR - 0.14, v.circleR, 96); ring.rotateX(-Math.PI / 2); ring.translate(0, G + 0.015, 0);
+    B.add('glow', ring, { x: v.x, z: v.z });
+    const inner = new THREE.RingGeometry(v.circleR - 0.5, v.circleR - 0.44, 96); inner.rotateX(-Math.PI / 2); inner.translate(0, G + 0.015, 0);
+    B.add('glow', inner, { x: v.x, z: v.z });
+  }
+  // Distant rock spires in the lava sea for depth.
+  for (let i = 0; i < 26; i++) {
+    const a = rand() * Math.PI * 2, d = 72 + rand() * 80, r = 2 + rand() * 6;
+    B.add('rock', rockColumn(r, 1 + rand() * 9, -6, i * 13, 24, 0.5), { x: Math.cos(a) * d, z: Math.sin(a) * d });
+  }
+  const tris = B.build(mats, root);
+
+  // Scattered rubble on island tops (instanced).
+  const pebbleGeo = new THREE.IcosahedronGeometry(1, 0);
+  const pebbles = new THREE.InstancedMesh(pebbleGeo, mats.rock, 360);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
+  let n = 0;
+  const islands = A.solids.filter((s) => s.kind === 'island');
+  while (n < 360) {
+    const s = islands[(rand() * islands.length) | 0], a = rand() * Math.PI * 2, rr = s.r * (0.82 + rand() * 0.17);
+    const x = s.x + Math.cos(a) * rr, z = s.z + Math.sin(a) * rr, k = 0.06 + rand() * 0.22;
+    pos.set(x, s.top + k * 0.2, z); q.setFromEuler(new THREE.Euler(rand() * 3, rand() * 3, rand() * 3)); sc.set(k * (1 + rand()), k * 0.6, k);
+    m4.compose(pos, q, sc); pebbles.setMatrixAt(n++, m4);
+  }
+  pebbles.castShadow = true; pebbles.receiveShadow = true;
+  root.add(pebbles);
+
+  const lava = createLava(R.quality);
+  root.add(lava);
+  const sky = createSky();
+  root.add(sky);
+  const backdrop = createBackdrop(surfaceMaterial(tex, { kind: 'rock', scale: 0.05, ash: 0.1, cracks: 0, glow: 1.6 }));
+  root.add(backdrop);
+
+  R.scene.add(root);
+  return { root, lava, sky, mats, braziers, vents, pedestals, lights, triangles: tris + 360 * 20 };
+}
+
+export function updateWorld(W, t, lavaLevel) {
+  worldUniforms.uTime.value = t;
+  worldUniforms.uLava.value = lavaLevel;
+  W.lava.position.y = lavaLevel;
+  W.mats.glow.emissiveIntensity = 0.85 + 0.15 * Math.sin(t * 2.3);
+}
