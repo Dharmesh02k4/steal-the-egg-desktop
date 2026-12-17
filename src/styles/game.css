@@ -274,3 +274,25 @@ kbd{font:900 .91em var(--ui);display:inline-block;line-height:1;padding:.36em .5
  .arcSelect select{font-size:13px}
  #powers{width:94vw;justify-content:center}
 }
+/* Bubble Blitz */
+#start #blitz{width:84%;font-size:calc(var(--size)*3.8);min-height:2.42em;gap:.3em}
+#start #friends,#start #play{font-size:calc(var(--size)*3.06);min-height:2.1em}
+#start #logo{width:103%}
+#start{gap:calc(var(--size)*1.65)}
+#dialog .blitzCard{background:linear-gradient(115deg,#1f5788,#532e85);border-color:#91ecff}
+#bubbleFx{pointer-events:none;width:100%;height:100%}
+#blitzBanner{position:absolute;z-index:2;pointer-events:none;top:16%;left:50%;transform:translateX(-50%) rotate(-3deg);border-radius:1em;border:3px solid #162447;padding:.18em .78em;background:#ffd741;color:#172247;font:400 clamp(18px,4.4vh,40px) var(--bold);white-space:nowrap;box-shadow:0 4px #152341}
+#eggs .runPoints{color:#7cecff}
+#touch #jump.tagButton svg{display:none}
+#touch #jump.tagButton:after{content:"TAG";font:400 17px var(--bold)}
+#touch #act.cooling{background:#9cfff5}
+@media(max-aspect-ratio:86/100){
+ #start #blitz,#start #friends,#start #play{width:95%}
+ #start #blitz{font-size:calc(var(--size)*4.3)}
+ #start #friends,#start #play{font-size:calc(var(--size)*3.55)}
+ #start #logo{width:94%}
+ #hud.blitz #round{font-size:10px;letter-spacing:0}
+ #hud.blitz #eggs{font-size:12px;gap:3px}
+ #hud.blitz #clock{padding:6px 8px}
+ #blitzBanner{top:21%;font-size:20px}
+}

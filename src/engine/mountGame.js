@@ -1,3 +1,5 @@
+import { makeBubbleArt } from './bubbleArt.js';
+import { bubbleY, unpackShots, phases, phaseAt, PHASE, RELOAD } from './bubbles.js';
 import {createArcade, stepArcade, validArcade, modes, maps, powers, events, kinds, colors as eggColors, objective} from './arcade.js';
 import {arcadeView, concealed} from './arcadeView.js';
 import {initial, shop, daily, reward, awards} from './rewards.js';
@@ -470,7 +472,7 @@ function pose(r,p,t,dt,menu=false){
  r.holding=menu?1:damp(r.holding||0,carry?1:0,19,dt);let A=r.strong,B=r.bend,breathe=sin(t*2.4+p.index),stride=mix(1.37,2.15,fast);
  r.phase=(r.phase+speed*dt/stride)%1;
  let phase=r.phase*TAU,turn=cos(phase-.29)*A;
- root.position.set(p.x,p.y,p.z);root.rotation.y=p.angle;
+ root.position.set(p.x,p.y+(blitz?bubbleY(p.trapped):0),p.z);root.rotation.y=p.angle;
  if(win){
   // Face the viewer so the hands remain visible from the chase camera.
   const face=atan2(camera.position.x-p.x,camera.position.z-p.z);
@@ -513,6 +515,12 @@ function pose(r,p,t,dt,menu=false){
   if((!carry||i)&&p.pushCD>COOLDOWN-WINDUP-12&&!win){
    const burst=p.charge?0:clamp((p.pushCD-COOLDOWN+WINDUP+12)/12);
    upper=.22-.7*burst;yaw=0;roll=s*(.55+burst);elbow=-1.8+1.58*burst;
+  }
+  if(i&&blitz&&!menu&&!wave&&!tag&&p.pushCD<=COOLDOWN-WINDUP-12){
+   upper=-.48;roll=1.13;elbow=-.91;yaw=.27;wrist=.04;
+  }
+  if(blitz&&p.trapped&&(!carry||i)){
+   upper=-.55;roll=s*(1.14+.21*sin(t*9));elbow=-.44;
   }
   if(i&&wave&&!tag){
    // Raise the elbow out to the side and wave the forearm away from the hair.
@@ -812,6 +820,7 @@ function lighting(night,menu){
 }
 function aspect(){return innerWidth/innerHeight}
 function resize(){
+ if(blitz)bubbleArt?.resize();
  const dpr=min(devicePixelRatio,options.detail?2:1.15,Math.sqrt((options.detail?3400000:1300000)/(innerWidth*innerHeight)));
  renderer.setPixelRatio(renderer.software?min(dpr,(menuScene?1490:(options.detail?950:650))/innerWidth):dpr);renderer.setSize(innerWidth,innerHeight,false);camera.aspect=aspect();camera.updateProjectionMatrix();menuDirty=true;
  if(!menuScene&&['paused','result','scores'].includes(state)){gameCamera(.02);renderer.render(scene,camera)}
@@ -853,6 +862,7 @@ function ringTex(c,letter,full){
  let tex=texture(cv);return new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false})
 }
 const pushRings=[],tagRings=[];
+let bubbleArt,shotClock=0,blitz=false;
 function configureCourt(large){
  glowRing.visible=true;
  const scale=large?EDGE/4:1;
@@ -869,6 +879,10 @@ function configureCourt(large){
  for(const badge of badges)badge.hidden=true;
  $('hud').classList.toggle('rush',large);
  show('radar',large);
+ show('blitzBanner',false);
+ $('hud').classList.toggle('blitz',blitz);
+ if(blitz)bubbleArt??=makeBubbleArt({court,group,ball,hoop,combine,camera,project,canvas:$('bubbleFx')});
+ bubbleArt?.enable(blitz);
 }
 function circle(p,r,color,y,w=.017){
  let a=mesh(p,new T.RingGeometry(r-w,r+w,72),basic(color),0,y,0);a.rotation.x=-PI/2;return a
@@ -1002,12 +1016,13 @@ function visuals(dt){
    ring.material.color.setHex(p.charge?0x39fff0:0xfffbea);
    ring.scale.setScalar(p.charge?1:(p.pushCD-COOLDOWN+WINDUP+9)/9);
   }
-  let a=badges[p.index],pos=project(p.x,p.y+2.075,p.z);
+  let a=badges[p.index],pos=project(p.x,p.y+2.075+(blitz?bubbleY(p.trapped):0),p.z);
   if(p===human){a.hidden=true;continue}
   let status=p.charge?'Push!':p.ping>61?'Here!':p.crow?(p.center>=48?'Blocked':p.recover?'Recovering':'Crow'):p.home.name+(p.secured?' ✓':p.egg>=0?' •':'');
   if(rush && !p.charge && p.ping<=60){
    status=p.crow?(p.recover?'Rest':p.captain?'Captain':'Crow'):(p.grace&&human.crow?'Shield':p.home.name)+(p.egg>=0?' •':'');
   }
+  if(blitz&&p.trapped)status=p.crow===human.crow?'Save!':'Bubbled!';
   if(arcade&&p.s.freeze){r.root.rotation.y+=sin(time*18)*.65;status='Stunned'}
   if(arcade&&p.egg>=0)status=arcade.mode==='king'?'King':human.s.vision?'Carrier':raid.a.items[p.egg].mood||status;
   if(net&&!net.table.people[p.index].bot)status+=' · '+p.name.slice(0,10);
@@ -1030,6 +1045,8 @@ function visuals(dt){
   e.position.y=.274+.031*sin(time*3+i);e.rotation.y=time*.54+i;
   e.visible=eggs[i]===-1;banked[i].visible=!rush&&runners[i].secured;pads[i].rotation.z=yaw;
  }
+ if(blitz)bubbleArt.draw(players,human,raid,yaw,time,dt,state==='play');
+ if(blitz&&state==='end')show('blitzBanner',false);
  if(rush)spreadBadges();
  let pulse=sin(time*5);
  glowRing.scale.setScalar(rush?1.4/.92:.97+.038*pulse);homeRing.visible=!human.crow;
@@ -1108,12 +1125,13 @@ function initPlayers(){
  human=players[0]
 }
 function newMatch(which){
- rush=which==='rush'||which==='hunt';
+ blitz=which==='blitz'||which==='blitzGuard';
+ rush=blitz||which==='rush'||which==='hunt';
  initPlayers();mode=which;matchRound=0;
  if(rush){
   order=players.slice(1).map(p=>p.index);
   for(let i=order.length-1;i>0;i--){let j=floor(rand()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
-  order.splice(which==='hunt'?0:2,0,0);
+  order.splice(which==='hunt'||which==='blitzGuard'?0:2,0,0);
   nextRound();return;
  }
  order=[1,2,3,4];
@@ -1127,7 +1145,7 @@ function newMatch(which){
 function resetRound(){
  limit=rush?LIMIT:4500;
  if(rush){
-  raid=arcade?createArcade(players,order,arcade):createRush(players,order);
+  raid=arcade?createArcade(players,order,arcade):createRush(players,order,Math.random,blitz);
   tick=secured=0;eggs=raid.eggs;result=null;
   defender=players[order[0]];runners=players.filter(p=>!p.crow);
   return;
@@ -1339,13 +1357,26 @@ function music(){
 }
 function message(str,secs=1.2){$('message').textContent=str;noticeUntil=time+secs}
 function eventFX(kind,p){
+ if(kind==='fire'){
+  if(p===human){tone(380,1040,.11,.13,'sine');tone(172,257,.08,.12,'triangle')}
+  return;
+ }
+ if(kind==='bubble'||kind==='pop'){
+  particles(p,kind==='bubble'?0x51e6ff:0xff92dc,12,1.1);
+  if(p===human||dist(p,human)<2)tone(kind==='bubble'?220:820,kind==='bubble'?650:180,.11,.12);
+  return;
+ }
+ if(kind==='hit'&&p===human){bubbleArt?.hit();tone(750,1060,.1,.12)}
+ if(kind==='save'&&p===human){message('Teammate freed!',.85);melody([622,932],.09)}
+ if(kind==='caught'&&p===human){message('Tag! +1',.8);melody([523,784],.08)}
+ if(kind==='sweep')message('Everyone caught! Runners are back',1.3);
  if(kind==='convert'||kind==='rescue'){
   const saved=kind==='rescue';
   particles(p,saved?0x45ffe0:0xff3c57,22,1.35);
   if(p===human){
    melody(saved?[523,784,1047]:[660,440,294],.11,.22);
-   message(saved?'Rescued! Run for eggs':'Crow! Tag to share the win',2);
-  }else if(time>=noticeUntil)message(p.name+(saved?' is back!':' joined the Crows'),.9);
+   message(saved?'Rescued! Run for eggs':blitz?'Crow for 8 seconds! Go tag!':'Crow! Tag to share the win',2);
+  }else if(!blitz&&time>=noticeUntil)message(p.name+(saved?' is back!':' joined the Crows'),.9);
  }
  if(kind==='charge'){
   tone(320,780,.27,.075,'triangle');
@@ -1365,7 +1396,7 @@ function eventFX(kind,p){
   }
  }
  if(kind==='grab'){particles(p,0xffc532,19);melody([587,880,1175],.062,p===human?.22:.064);if(p===human)message(arcade?'Got it!':'Got it! Back to '+p.home.name)}
- if(kind==='home'&&(!rush||p===human||time>=noticeUntil)){particles(p,0x7bffb1,24);melody([784,988,1175,1568],.075);message((p===human?'You':p.name)+' secured an egg')}
+ if(kind==='home'&&(!rush||p===human||(!blitz&&time>=noticeUntil))){particles(p,0x7bffb1,24);melody([784,988,1175,1568],.075);message((p===human?'You':p.name)+' secured an egg')}
  if(kind==='tag'){particles(p,0xff463b,22);tone(620,89,.23,.19,'triangle');tone(388,57,.32,.36,'sine',.07)}
  if(kind==='miss'&&(!rush||p===human)){tone(346,78,.22,.16,'triangle');if(p===human)message('Missed!',.55)}
  if(kind==='jump'||kind==='land'||kind==='step'){
@@ -1385,8 +1416,16 @@ function drawHud(){
  setText('timer',floor(left/60)+':'+String(left%60).padStart(2,'0'));$('timer').style.color=left<=10?'#ff7559':'white';
  const crowCount=rush?players.filter(v=>v.crow).length:1;
  const available=eggs.includes(-1);
+ if(blitz){
+  const phase=phaseAt(tick), elapsed=tick-phase*PHASE;
+  setText('round',phases[phase]);
+  const banner=state==='play'&&phase>0&&elapsed<125;
+  show('blitzBanner',banner);
+  if(banner)setText('blitzBanner',phase===1?'Wall bounce!':'Triple bubbles!');
+  if(shotClock!==phase){shotClock=phase;if(phase)melody([523,659,784,1046],.1,.18)}
+ }
  if(rush)drawRadar($('radar'),arcade?players.filter(q=>!concealed(raid.a,q,p)):players,p,yaw,available,raid?.a);
- let text=rush?icon('egg')+' '+secured+'/'+GOAL+' <b class="countCrows">'+crowCount+' Crows</b>':icon('egg')+' '+eggs.filter(i=>i===-1).length+' left&nbsp; '+runners.map(r=>'<b class="'+(r.secured?'safe':r.egg>=0?'carry':'')+'">'+r.home.name+(r.secured?'✓':r.egg>=0?'•':'')+'</b>').join('');
+ let text=blitz?'<b class="runPoints">Eggs '+(secured*2)+'</b> · <b class="countCrows">Tags '+raid.captures+'</b>':rush?icon('egg')+' '+secured+'/'+GOAL+' <b class="countCrows">'+crowCount+' Crows</b>':icon('egg')+' '+eggs.filter(i=>i===-1).length+' left&nbsp; '+runners.map(r=>'<b class="'+(r.secured?'safe':r.egg>=0?'carry':'')+'">'+r.home.name+(r.secured?'✓':r.egg>=0?'•':'')+'</b>').join('');
  if(!arcade&&$('eggs').dataset.old!==text){$('eggs').innerHTML=text;$('eggs').dataset.old=text}
  let countdown=state==='count',runner=!p.crow;
  if(runner){
@@ -1396,7 +1435,7 @@ function drawHud(){
   $('push').classList.toggle('charging',!!cooldown);
  }
  $('guide').hidden=!countdown;$('cue').hidden=!countdown&&!(state==='play'&&tick<30);setText('cue',countdown?Math.ceil(startAt):'GO!');
- $('message').hidden=state!=='play'||time>=noticeUntil;
+ $('message').hidden=state!=='play'||time>=noticeUntil||(blitz&&!$('blitzBanner').hidden);
  $('danger').style.opacity=p.crow||c.recover||c.center>=48?0:clamp(1.55-distC)*.89;
  let to=p.egg>=0?p.home:origin;
  if(rush){
@@ -1408,20 +1447,27 @@ function drawHud(){
    else if(p.wind)hint='Tagging!';
    else if(tick<180)hint='Runners shielded · '+Math.ceil((180-tick)/60)+'s';
    else if(gap<=TAG_RANGE&&!players.some(v=>!v.crow&&!v.grace&&v.y<=.39&&hypot(v.x,v.z)>=1.4&&dist(v,p)<=TAG_RANGE))hint='Find an unshielded runner';
-   else hint=gap<=TAG_RANGE?'Tag now!':'Catch '+(SEATS-crowCount)+' runners';
+   else hint=gap<=TAG_RANGE?'Tag now!':blitz?'Bubble a runner, then tag!':'Catch '+(SEATS-crowCount)+' runners';
   }else if(p.egg>=0){
    hint=p.hold?'Banking egg…':'Home '+p.home.name+' · '+dist(p,p.home).toFixed(1)+' m';
    amt=p.hold/8;
   }else if(d<=1 && available){
-   hint=p.grab?'Grabbing!':touchMode()?'Tap Grab':'Hold '+keyName(binds.grab)+' to grab';
+   hint=blitz?'Picking up egg…':p.grab?'Grabbing!':touchMode()?'Tap Grab':'Hold '+keyName(binds.grab)+' to grab';
    amt=p.grab/5;
   }else{
    const next=max(...eggs.filter(v=>v< -1));
    hint=available?'Nest · '+d.toFixed(1)+' m':Number.isFinite(next)?'Next egg in '+Math.ceil((-next-1)/60)+'s':'Cover the carriers';
   }
   if(!p.crow&&crowCount===SEATS-1&&p.egg<0)hint=available?'Last runner! Get an egg':'Last runner! Wait for an egg';
-  if(!p.crow&&p.grace)hint+=' · Shield '+Math.ceil(p.grace/60)+'s';
-  if(!p.crow&&!p.grace&&p.egg>=0&&(secured%RESCUE===RESCUE-1||crowCount===SEATS-1)&&crowCount>2)hint+=' · Rescue!';
+  if(!p.crow&&p.grace)hint+=(blitz?' · Tag safe ':' · Shield ')+Math.ceil(p.grace/60)+'s';
+  if(!p.crow&&!p.grace&&p.egg>=0&&(secured%RESCUE===RESCUE-1||crowCount===SEATS-1)&&crowCount>(blitz?4:2))hint+=' · Rescue!';
+  if(blitz){
+   if(p.trapped){hint='Bubbled! Free in '+(p.trapped/60).toFixed(1)+'s';amt=0}
+   else if(!p.hold&&!p.grab)amt=clamp(1-p.reload/RELOAD);
+   if(p.crow&&!p.captain)setText('role','Crow · '+Math.ceil(Math.max(0,p.returnAt-tick)/60)+'s');
+   $('act').classList.toggle('cooling',!!p.trapped||p.reload>RELOAD-8);
+   if(!p.trapped&&!p.hold&&!p.grab&&players.some(q=>q.crow===p.crow&&q.trapped&&dist(q,p)<4))hint='Shoot to free a friend!';
+  }
  }else if(p.crow){
   if(c.center>=48)hint='Leave the nest to tag again';
   else if(c.wind)hint='Tagging!';
@@ -1470,11 +1516,16 @@ function controls(p){
  const down=k=>keys.has(binds[k])||keys.has(k);
  let x=Number(down('right')||keys.has('ArrowRight'))-Number(down('left')||keys.has('ArrowLeft'))+joy.x;
  let z=Number(down('down')||keys.has('ArrowDown'))-Number(down('up')||keys.has('ArrowUp'))+joy.z;
- let sprint=down('sprint')||keys.has('ShiftRight')||hypot(joy.x,joy.z)>.66;
+ let sprint=blitz||down('sprint')||keys.has('ShiftRight')||hypot(joy.x,joy.z)>.66;
  let len=max(1,hypot(x,z)),v=(p.crow?4.8:p.egg>=0?3.6:sprint?4.2:2.74)/len;
  if(pressed.jump||p.egg>=0||p.secured)tapGrabUntil=0;
  let autoGrab=!p.crow&&p.egg<0&&!p.secured&&performance.now()<tapGrabUntil;
  let out={pass:!!pressed.grab&&p.egg>=0,power:pressed.power,dx:(cos(yaw)*x+sin(yaw)*z)*v,dz:(-sin(yaw)*x+cos(yaw)*z)*v,wants:down('grab')||autoGrab,jump:pressed.jump,tag:pressed.jump||pressed.grab,push:!!pressed.push,ping:pressed.signal||false};
+ if(blitz){
+  out.fire=!!(down('grab')||pressed.grab||keys.has('mouseFire')||pressed.mouseFire);
+  out.aim=wrap(yaw+PI);
+  out.tag=pressed.jump;out.wants=out.pass=false;
+ }
  pressed={};return out
 }
 function orient(){
@@ -1521,7 +1572,7 @@ function wardrobe(){
 }
 function cancelLook(){cfg=savedStyle;changeHero();mainMenu()}
 function mainMenu(){
- arcade=null;drawArcade(null);rush=false;raid=null;configureCourt(false);
+ blitz=false;arcade=null;drawArcade(null);rush=false;raid=null;configureCourt(false);
  dismiss();state='menu';menuScene=true;menuDirty=true;dragAngle=-.36;clearKeys();
  for(let id of ['menu','spin','tools','bg'])show(id,true);
  for(let id of ['hud','wardrobe'])show(id,false);
@@ -1593,6 +1644,7 @@ function shopMenu(back){
  });
 }
 function extras(){
+ if(blitz)return '';
  let html='<p>'+receipt+'</p>';
  if(!arcade)return html;
  if(arcade.mode==='king')html+='<p>'+players.filter(q=>q.won).map(q=>escapeText(q.name)).join(' · ')+'</p>';
@@ -1633,14 +1685,17 @@ function arcadeHud(p){
 
 function setup(){
  let choice=(id,name,d,i)=>'<button class="modeBtn '+(id==='quick'?'first':'')+'" id="'+id+'">'+icon(i)+'<span><strong>'+name+'</strong><small>'+d+'</small></span></button>';
- dialog('Choose a mode',btn('arcSolo','Arcade · 7 new modes','blue')+'<section class="rushCard"><strong>Crow Rush <em>12 players</em></strong><p>Bank '+GOAL+' eggs in 90 seconds. Tags turn runners into Crows. Every third egg can rescue two teammates.</p><div>'+btn('rush','Run for eggs')+btn('hunt','Play as Crow','blue')+'</div></section><small>Classic · One player and four bots</small>'+choice('quick','Runner','Steal one egg and get back home.','egg')+choice('crow','Crow','Guard the nest and tag a runner.','hand')+choice('match','Five rounds','Play every role and compete for points.','cup')+field('Court',segmented('night',['Sunset Court','Galaxy Court'],options.night)),()=>{});
+ dialog('Choose a mode','<section class="rushCard blitzCard"><strong>Bubble Blitz <em>90 seconds</em></strong><p>Trap rivals and shoot friends free. Eggs score 2, tags score 1.</p><div>'+btn('blitzRun','Run & fire')+btn('blitzGuard','Guard & fire','blue')+'</div></section>'+btn('arcSolo','Arcade · 7 new modes','blue')+'<section class="rushCard"><strong>Crow Rush <em>12 players</em></strong><p>Bank '+GOAL+' eggs in 90 seconds. Tags turn runners into Crows. Every third egg can rescue two teammates.</p><div>'+btn('rush','Run for eggs')+btn('hunt','Play as Crow','blue')+'</div></section><small>Classic · One player and four bots</small>'+choice('quick','Runner','Steal one egg and get back home.','egg')+choice('crow','Crow','Guard the nest and tag a runner.','hand')+choice('match','Five rounds','Play every role and compete for points.','cup')+field('Court',segmented('night',['Sunset Court','Galaxy Court'],options.night)),()=>{});
  $('dialog').classList.add('modes');bind('arcSolo',()=>arcadeMenu());
  choose('dialog',(k,v)=>{options[k]=v;save('prefs',options);menuDirty=true;setup()});
- for(let a of ['quick','crow','match','rush','hunt'])bind(a,()=>{dismiss();newMatch(a)})
+ bind('blitzRun',()=>{dismiss();newMatch('blitz')});
+ for(let a of ['quick','crow','match','rush','hunt','blitzGuard'])bind(a,()=>{dismiss();newMatch(a)})
 }
 function how(cb=()=>{}){
  let h=(i,a)=>'<div class="rule">'+icon(i)+'<div>'+a+'</div></div>';
- dialog('How to play',h('team','<strong>Crow Rush</strong> · Two Crows roam the court. Touch a runner or use Tag to recruit them. Jump to dodge. Bank '+GOAL+' eggs in 90 seconds. Every third egg or a delivery by the last runner rescues up to two players.')+
+ dialog('How to play',h('hand','<strong>Bubble Blitz</strong> · Drag to aim. Hold '+(touchMode()?'FIRE':'click or <kbd>'+keyName(binds.grab)+'</kbd>')+' to shoot. Gold targets are rivals. Green targets are trapped friends you can free. Jump to dodge shots. Shots bounce after 30 seconds and fire in threes after 60.')+
+ h('egg','<strong>90-second battle</strong> · Run through the nest and take an egg home for 2 points. Four Crows chase you. A tag scores 1 point and turns a runner into a Crow for 8 seconds. Every third egg frees two recruits. Highest team score wins.')+
+ h('team','<strong>Crow Rush</strong> · Two Crows roam the court. Touch a runner or use Tag to recruit them. Jump to dodge. Bank '+GOAL+' eggs in 90 seconds. Every third egg or a delivery by the last runner rescues up to two players.')+
  h('cup','<strong>Rush scoring</strong> · Get 2 points per egg, 1 per tag and 3 for a win. If you switch to the Crows, tag someone to share their win.')+
  h('eye','<strong>Radar</strong> · White is you, red is a Crow and blue is another runner. Follow gold to the nest or your letter. The nest and a brief shield protect runners from tags.')+
  h('egg','<strong>Classic runner</strong> · Hold '+(touchMode()?'Grab':'<kbd>'+keyName(binds.grab)+'</kbd>')+' at the nest for 0.3 seconds. Stand on your letter for 0.4 seconds. All four runners must bring an egg home.')+
@@ -1665,6 +1720,10 @@ function remap(cb){
 }
 function legend(){
  let e=(k,v)=>'<span><kbd>'+k+'</kbd>'+v+'</span>',p=human;
+ if(blitz){
+  $('legend').innerHTML=e(['up','left','down','right'].map(k=>keyName(binds[k])).join(''),'Move')+e('Drag','Aim')+e('Click / '+keyName(binds.grab),'Fire')+e(keyName(binds.jump),p.crow?'Tag':'Jump')+(p.crow?'':e(keyName(binds.push),'<b id="pushLabel">Push</b>'))+e(keyName(binds.view),'Face goal');
+  return;
+ }
  $('legend').innerHTML=e(['up','left','down','right'].map(k=>keyName(binds[k])).join(''),'Move')+(p.crow?'':e(keyName(binds.sprint),'Sprint'))+e(keyName(binds.jump),p.crow?'Tag':'Jump')+(p.crow?'':e(keyName(binds.grab),'Hold to grab')+e(keyName(binds.signal),'Signal')+e(keyName(binds.push),'<b id="pushLabel">Push</b>'))+e('Drag','Look')+e(keyName(binds.view),'Face goal')
 }
 function nextRound(){
@@ -1684,11 +1743,20 @@ function refreshRole(){
  $('role').innerHTML=icon(guard?'hand':'egg')+(guard?'Crow':'Runner '+human.home.name);
  setText('round',mode==='match'?'Round '+(matchRound+1)+'/5':'Time');
  setText('guide',guard?'Run all 4 red lines start-to-end to turn them green & tag runners!':'Snatch an egg fast and return to '+human.home.name);
+ $('jump').classList.toggle('tagButton',blitz&&guard);
+ $('jump').setAttribute('aria-label',blitz&&guard?'Tag':'Jump');
+ $('act').classList.remove('cooling');
  setText('act',guard?'TAG':'GRAB');$('act').setAttribute('aria-label',guard?'Tag':'Grab');show('ping',!guard);show('jump',!guard);show('push',!guard);
  if(rush){
   setText('round','Crow Rush');
   setText('guide',guard?'Tag runners to grow your flock':'Bank '+GOAL+' eggs together · Avoid the Crows');
   if(guard)tapGrabUntil=0;
+  if(blitz){
+   setText('round',phases[phaseAt(tick)]);
+   setText('act','FIRE');$('act').setAttribute('aria-label','Fire bubbles');
+   setText('guide',(touchMode()?'Hold FIRE':'Hold click or '+keyName(binds.grab))+' · Trap rivals or free friends');
+   show('jump',true);
+  }
   if(arcade){
    setText('round',modes[arcade.mode][0]);
    setText('guide',modes[arcade.mode][1]);
@@ -1713,7 +1781,7 @@ function pause(){
  bind('go',resume);bind('rules',()=>arcade?arcHelp(pause):how(pause));bind('prefs',()=>preferences(pause));bind('retry',nextRound);bind('quit',mainMenu)
 }
 function finish(r){
- receipt=reward(profile,arcade?.mode||mode,arcade?human:{score:human.score,won:human.won});
+ receipt=blitz?'':reward(profile,arcade?.mode||mode,arcade?human:{score:human.score,won:human.won});
  save('arcade',profile);
  state='end';age=0;
  melody(human.won?[523,659,784,1047]:[392,349,294,196],.125,.24);
@@ -1726,6 +1794,10 @@ function showResult(){
  let winners=players.filter(p=>p.score===best);
  let summary=match&&!more?'<p>'+(winners.length>1?'Joint winners · ':'Winner · ')+winners.map(p=>p.name).join(', ')+'</p>':'';
  if(rush)summary='<p>'+result.reason+'<br>'+human.score+' points · '+(won?'You won!':human.crow&&result.crowWins?'Tag a runner to share the win':'Try again')+'</p>';
+ if(blitz){
+  if(raid.captures===2*secured)title='Tie game!';
+  summary='<p>'+result.reason+'<br>Your score · '+human.score+'</p>';
+ }
  if(arcade)title=arcade.mode==='escape'?'Run complete':won?'You won!':'Round over';
  if(arcade)summary='<p>'+result.reason+' · '+human.score+' pts</p>';
  summary+=extras()+(arcade?ghost('swapArc','Change mode or arena'):'');
@@ -1737,7 +1809,7 @@ function soundIcon(){$('sound').innerHTML=icon(options.sound?'sound':'muted')}
 bind('sound',()=>{options.sound=1-options.sound;save('prefs',options);soundIcon()});
 bind('full',()=>{if(document.fullscreenElement)document.exitFullscreen?.();else document.documentElement.requestFullscreen?.().catch(()=>{$('full').hidden=true})});
 if(!document.fullscreenEnabled)$('full').hidden=true;
-bind('custom',()=>{savedStyle={...cfg};wardrobe()});bind('play',setup);bind('how',()=>how());bind('gear',()=>preferences());
+bind('custom',()=>{savedStyle={...cfg};wardrobe()});bind('blitz',()=>newMatch('blitz'));bind('play',setup);bind('how',()=>how());bind('gear',()=>preferences());
 for(let i=0;i<5;i++)bind('power'+i,()=>{pressed.power=i+1;if(net)sendControl()});
 bind('pause',pause);bind('resetView',orient);bind('score',standings);
 onWin('pointerdown',unlock,{passive:true});
@@ -1769,7 +1841,9 @@ onWin('blur',()=>{clearKeys();if(net){sendControl(true)}else if(state==='play'||
 $('game').onpointerdown=e=>{
  if(!['menu','custom','play','count'].includes(state)||!$('modal').hidden)return;
  try{$('game').setPointerCapture(e.pointerId)}catch{}
- finger[e.pointerId]={type:'look',x:e.clientX,y:e.clientY}
+ const shoot=blitz&&(state==='play'||state==='count')&&e.pointerType==='mouse'&&e.button===0;
+ if(shoot){keys.add('mouseFire');pressed.mouseFire=true;if(net)sendControl()}
+ finger[e.pointerId]={type:'look',shoot,x:e.clientX,y:e.clientY}
 };
 $('game').onwheel=e=>{if(!menuScene)zoom=clamp(zoom+e.deltaY*.0025,2.4,5.6)};
 $('touch').oncontextmenu=e=>e.preventDefault();
@@ -1785,9 +1859,9 @@ for(let id of ['stick','act','jump','ping','push']){
   try{$(id).setPointerCapture(e.pointerId)}catch{}
   finger[e.pointerId]={type:id};
   if(id==='stick'){joystick(e);return}
-  let key=id==='act'?(human?.crow?'jump':'grab'):id==='ping'?'signal':id;
+  let key=id==='act'?(!blitz&&human?.crow?'jump':'grab'):id==='ping'?'signal':id;
   keys.add(key);pressed[key]=true;
-  if(id==='act'&&!human?.crow)tapGrabUntil=performance.now()+240;
+  if(!blitz&&id==='act'&&!human?.crow)tapGrabUntil=performance.now()+240;
   if(id==='jump')tapGrabUntil=0;
   if(net)sendControl()
  };
@@ -1802,6 +1876,7 @@ onWin('pointermove',e=>{
 });
 function release(e){
  let f=finger[e.pointerId];if(!f)return;delete finger[e.pointerId];
+ if(f.shoot)keys.delete('mouseFire');
  if(f.type==='stick'){joy={x:0,z:0};$('stick').firstElementChild.style.transform='none'}
  else if(f.type==='act'){keys.delete('grab');keys.delete('jump')}else keys.delete(f.type==='ping'?'signal':f.type)
 }
@@ -2031,17 +2106,17 @@ function friends(code='',why=''){
  let text='<div class="field"><strong><label for="nickname">Your name</label></strong><input type="text" maxlength="16" autocomplete="off" id="nickname" placeholder="Player name" value="'+escapeText(nick)+'"></div>';
  let join=field('<label for="joinCode">'+(code?'Room code':'Or join with a code')+'</label>','<div id="joinRow"><input type="text" maxlength="7" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="6 letters or digits" id="joinCode" value="'+escapeText(code)+'">'+btn('joinRoom','Join','blue')+'</div>');
  dialog(code?'Join a room':'Play with friends',
-  '<p>2–12 players · Bots fill open seats</p>'+text+(code?'':btn('hostArc','Host Arcade')+btn('createRush',icon('team')+'Crow Rush · 12 players')+btn('createRoom','Classic · 5 players','blue'))+join+'<span role="status" id="joinInfo">'+escapeText(why)+'</span>'+
+  '<p>2–12 players · Bots fill open seats</p>'+text+(code?'':btn('hostBlitz','Bubble Blitz · 12 players')+btn('hostArc','Host Arcade','blue')+btn('createRush',icon('team')+'Crow Rush · 12 players')+btn('createRoom','Classic · 5 players','blue'))+join+'<span role="status" id="joinInfo">'+escapeText(why)+'</span>'+
   (code?ghost('allRooms','Create a different room'):'')+'<div class="fine">'+(SERVER_MODE?'Live rooms run on this game server.':'Keep the host’s tab open. Online rooms use PeerJS to connect players directly. Share codes only with friends.')+'</div>',()=>{trimHash()});
  $('dialog').classList.add('friends');
- let submit=(creating,large=false)=>{
+ let submit=(creating,large=false,shooting=false)=>{
   let name=nickname($('nickname').value);
   if(!name){setText('joinInfo','Enter your player name first.');$('nickname').focus();return}
   let id=creating?randomID(6):$('joinCode').value.toUpperCase().replace(/[\s-]/g,'');
   if(!validCode(id)){setText('joinInfo','Use the six characters from the host’s room.');$('joinCode').focus();return}
-  save('online',{name});openRoom(id,name,creating,large)
+  save('online',{name});openRoom(id,name,creating,large,null,shooting)
  };
- if(!code){bind('hostArc',()=>{save('online',{name:nickname($('nickname').value)});arcadeMenu(true)});bind('createRoom',()=>submit(true));bind('createRush',()=>submit(true,true))}else bind('allRooms',()=>{trimHash();friends()});
+ if(!code){bind('hostBlitz',()=>submit(true,true,true));bind('hostArc',()=>{save('online',{name:nickname($('nickname').value)});arcadeMenu(true)});bind('createRoom',()=>submit(true));bind('createRush',()=>submit(true,true))}else bind('allRooms',()=>{trimHash();friends()});
  bind('joinRoom',()=>submit(false));
  $('nickname').onkeydown=e=>{if(e.key==='Enter')submit(!code&&!$('joinCode').value)};
  $('joinCode').onkeydown=e=>{if(e.key==='Enter')submit(false)};
@@ -2064,12 +2139,12 @@ function exitRoom(why='',voluntary=true){
  networkHome();net=null;trimHash();
  if(why)friends(room.seat===0||room.creating?'':room.code,why)
 }
-function openRoom(code,name,creating,large,config=null){
+function openRoom(code,name,creating,large,config=null,shooting=false){
  if(net)return;
  const n=net={code,name,creating,seat:-1,epoch:null,seq:0,serial:0,localNight:options.night,kind:'pending',phase:'joining',table:null,team:false,frames:null,latency:null,overlay:'',lost:false};
  dialog(creating?'Opening room':'Joining room','<p>Room '+code+'</p><p id="joinProgress" role="status">Connecting…</p>'+ghost('cancelConnect','Cancel'),()=>exitRoom());
  bind('cancelConnect',closeDialog);
- n.link=connectRoom({code,create:creating,rush:large,arcade:config,name,look:{...cfg},night:options.night},
+ n.link=connectRoom({code,create:creating,rush:large,arcade:config,blitz:shooting,name,look:{...cfg},night:options.night},
   m=>{if(n===net)incoming(m)},
   (kind,value)=>{
    if(n!==net)return;
@@ -2109,9 +2184,11 @@ function incoming(m){
   }
   return
  }
- if(m.k==='state'&&n.table&&m.n>n.serial&&m.frames?.length===n.table.people.length&&m.frames.every(a=>Array.isArray(a)&&a.length===(n.table.rush?27:25)&&a.every(Number.isFinite))){
+ if(m.k==='state'&&n.table&&m.n>n.serial&&m.frames?.length===n.table.people.length&&m.frames.every(a=>Array.isArray(a)&&a.length===(n.table.blitz?31:n.table.rush?27:25)&&a.every(Number.isFinite))){
   if(!Array.isArray(m.order)||m.order.length!==m.frames.length||new Set(m.order).size!==m.frames.length||!m.order.every(i=>Number.isInteger(i)&&i>=0&&i<m.frames.length))return;
   if(!Number.isInteger(m.matchRound)||m.matchRound<0||m.matchRound>=n.rounds||!Array.isArray(m.eggs)||m.eggs.length!==4||!Number.isInteger(m.secured)||!Number.isInteger(m.tick))return;
+  if(n.table.blitz&&(!Array.isArray(m.shots)||m.shots.length>128||!Number.isInteger(m.captures)||
+    !m.shots.every(b=>Array.isArray(b)&&b.length===5&&b.every(Number.isFinite))))return;
   if(n.table.arcade){
    const a=m.arcade;
    if(!a||a.mode!==n.table.arcade.mode||a.map!==n.table.arcade.map||!Array.isArray(a.stats)||a.stats.length!==SEATS||
@@ -2135,14 +2212,14 @@ function lobbyUI(room){
  let crows=opt(-1,'Random player',room.first)+room.people.map((p,i)=>p.bot?'':opt(i,p.name,room.first)).join('')+(count<room.people.length?opt(-2,'A bot',room.first):'');
  const config=validArcade(room.arcade,true);
  const soloRoles=['king','heist'].includes(config?.mode);
- let panel='<div id="gameSetup"><label>Court<select id="mapPick">'+opt(0,'Sunset Court',room.night)+opt(1,'Galaxy Court',room.night)+'</select></label><label>Match<select id="lenPick" '+(room.rush?'disabled':'')+'>'+(room.rush?opt(1,config?modes[config.mode][0]:'Crow Rush',1):opt(5,'5 rounds',room.rounds)+opt(1,'1 round',room.rounds))+'</select></label><label class="firstCrow" '+(soloRoles?'hidden':'')+'>First Crow<select id="crowPick">'+crows+'</select></label></div>';
+ let panel='<div id="gameSetup"><label>Court<select id="mapPick">'+opt(0,'Sunset Court',room.night)+opt(1,'Galaxy Court',room.night)+'</select></label><label>Match<select id="lenPick" '+(room.rush?'disabled':'')+'>'+(room.rush?opt(1,config?modes[config.mode][0]:room.blitz?'Bubble Blitz':'Crow Rush',1):opt(5,'5 rounds',room.rounds)+opt(1,'1 round',room.rounds))+'</select></label><label class="firstCrow" '+(soloRoles?'hidden':'')+'>First Crow<select id="crowPick">'+crows+'</select></label></div>';
  let starting=room.first===-2?'A bot':room.first===-1?'Random player':room.people[room.first]?.name;
  let info=room.reason||(count<2?'Invite a friend to start.':!ready?(host?'Waiting for everyone to get ready.':me.ready?'Waiting for the other players.':'Ready up to let the host start.'):'Everyone is ready!');
  const oldScroll=$('dialog').scrollTop;
- dialog(config?modes[config.mode][0]:room.rush?'Crow Rush':'Friends room',
+ dialog(config?modes[config.mode][0]:room.blitz?'Bubble Blitz':room.rush?'Crow Rush':'Friends room',
   '<div class="invite"><div><small>Room code</small><button title="Copy room code" id="roomCode">'+n.code+'</button></div><button id="invite" class="ghost">'+icon('copy')+(location.protocol==='file:'?'Copy code':'Copy invite')+'</button></div>'+
   '<input hidden readonly id="inviteFail"><div id="roomStatus"><span>'+count+' / '+room.people.length+' players</span><em id="wireState"></em></div><div class="seats">'+seats+'</div>'+
-  (config?'<div class="rushRules">'+maps[config.map][0]+' · '+modes[config.mode][1]+'</div>':room.rush?'<div class="rushRules">Two Crows start. Tags switch teams. Bank '+GOAL+' eggs to win. Every third egg rescues up to two runners.</div>':'')+
+  (config?'<div class="rushRules">'+maps[config.map][0]+' · '+modes[config.mode][1]+'</div>':room.blitz?'<div class="rushRules">90 seconds · Shoot rivals to trap them or friends to free them. Eggs score 2, tags score 1.</div>':room.rush?'<div class="rushRules">Two Crows start. Tags switch teams. Bank '+GOAL+' eggs to win. Every third egg rescues up to two runners.</div>':'')+
   (host?panel:'<div class="fine">'+(room.night?'Galaxy Court':'Sunset Court')+' · '+room.rounds+(room.rounds===1?' round':' rounds')+(soloRoles?'':' · First Crow · '+escapeText(starting))+'</div>')+
   '<div id="roomHint" role="status">'+escapeText(info)+'</div><small id="roomIssue"></small>'+
   (host?btn('beginOnline',icon('play')+'Start match'):btn('readyUp',me.ready?'Cancel ready':icon('check')+'Ready up',me.ready?'blue':'')),
@@ -2186,17 +2263,18 @@ function netBegin(s){
  if(!net.team)createTeam();
  let n=net;
  n.epoch=s.epoch;n.seq=0;n.overlay='';n.frames=null;n.previous=null;n.inputs=[];n.lastInput=null;n.lost=false;n.resultShown=false;n.samples=[];n.frozen=false;
- rush=!!n.table.rush;arcade=validArcade(n.table.arcade,true);
- mode=rush?'rush':n.rounds===1?'quick':'match';matchRound=s.matchRound;order=s.order.slice();nextRound();
+ rush=!!n.table.rush;arcade=validArcade(n.table.arcade,true);blitz=rush&&!arcade&&!!n.table.blitz;
+ mode=blitz?'blitz':rush?'rush':n.rounds===1?'quick':'match';matchRound=s.matchRound;order=s.order.slice();nextRound();
  $('hud').classList.add('multiplayer');show('roomTag',true);renderTag();syncNotice('');
- setText('round',arcade?modes[arcade.mode][0]:rush?'Crow Rush':n.rounds===5?'Round '+(matchRound+1)+'/5':'Time')
+ setText('round',arcade?modes[arcade.mode][0]:blitz?phases[0]:rush?'Crow Rush':n.rounds===5?'Round '+(matchRound+1)+'/5':'Time')
 }
 function sendControl(force=false){
  let n=net;if(!n?.team||n.lost||n.frozen||n.phase!=='play')return;
  let now=performance.now(),u=force||n.overlay||document.hidden?{dx:0,dz:0}:controls(human);
  let msg={k:'move',epoch:n.epoch,seq:++n.seq,dx:Math.round(u.dx*1000)/1000,dz:Math.round(u.dz*1000)/1000,pass:!!u.pass,power:u.power||0,wants:!!u.wants,jump:!!u.jump,tag:!!u.tag,push:!!u.push,ping:!!u.ping};
+ if(blitz){msg.fire=!!u.fire;msg.aim=u.aim||0}
  let old=n.lastInput;
- if(!force&&old&&old.dx===msg.dx&&old.dz===msg.dz&&old.wants===msg.wants&&!msg.pass&&!msg.power&&!msg.jump&&!msg.tag&&!msg.push&&!msg.ping&&now-n.sent<110)return;
+ if(!force&&old&&old.dx===msg.dx&&old.dz===msg.dz&&old.wants===msg.wants&&!msg.fire&&old.fire===msg.fire&&!msg.pass&&!msg.power&&!msg.jump&&!msg.tag&&!msg.push&&!msg.ping&&now-n.sent<110)return;
  n.lastInput=msg;n.sent=now;n.link.send(msg);
  n.inputs.push({at:now,...msg});if(n.inputs.length>15)n.inputs.shift()
 }
@@ -2208,6 +2286,7 @@ function syncState(s){
   raid.a=s.arcade;raid.spy=s.spy;
   for(const p of players)p.s=raid.a.stats[p.index];
  }
+ if(blitz){raid.shots=unpackShots(s.shots);raid.captures=s.captures;raid.tick=s.tick}
  n.phase=s.phase;n.frozen=!!s.lost;tick=s.tick;eggs=s.eggs;secured=s.secured;if(s.lines)crowLines=s.lines;if(s.lineEnd)crowLineEnd=s.lineEnd;if(s.lineProg)crowLineProg=s.lineProg.map(v=>v/100);
  if(n.frozen){
   syncNotice('Waiting for '+s.lost[0]+' · '+Math.ceil(s.lost[1]/1000)+' s');clearKeys()
@@ -2223,6 +2302,7 @@ function syncState(s){
   if(rush){
    const changed=p.crow!==!!f[25];
    p.crow=!!f[25];p.grace=f[26];
+   if(blitz){p.trapped=f[27];p.safe=f[28];p.reload=f[29];p.returnAt=tick+f[30]}
    if(changed&&p===human)refreshRole();
   }
   if(s.phase!=='play'||n.frozen||n.samples.length===1){p.x=f[0]/1000;p.z=f[1]/1000;p.y=f[2]/1000;p.angle=f[6]/1000}
@@ -2256,7 +2336,7 @@ function networkFrame(dt){
    // Predict only the local pose. Possession, tags, score and jumps are always confirmed by the room.
    const f=n.frames[p.index],ahead=clamp((now-n.lastArrival+(n.latency||0)/2)*.001,0,.12);
    let ux=f[3]/1000,uz=f[4]/1000,ix=0,iz=0,angle=f[6]/1000;
-   if(n.inputs.length&&!p.crow&&!p.grab&&!p.hold){
+   if(n.inputs.length&&!p.trapped&&!p.crow&&!p.grab&&!p.hold){
     const input=n.inputs.at(-1),l=clamp((now-input.at)*.001,0,.07);
     ix=clamp(input.dx-ux,-16*l,16*l)*l*.5;iz=clamp(input.dz-uz,-16*l,16*l)*l*.5
    }
@@ -2279,6 +2359,10 @@ function netResult(final){
  let title=result.crowWins?(rush?'Crows win!':'Crow wins!'):'Runners win!';
  let sub=rush?'<p>'+escapeText(result.reason)+'<br>'+human.score+' points · '+(human.won?'You won!':human.crow&&result.crowWins?'Tag a runner to share the win':'Try again')+'</p>':'<p>'+escapeText(result.reason)+' · '+secured+' / 4 secured</p>';
  if(final&&net.rounds===5){title='Final scores';sub='<p>'+(winners.length>1?'Joint winners · ':'Winner · ')+winners.join(', ')+'</p>'}
+ if(blitz){
+  if(raid.captures===2*secured)title='Tie game!';
+  sub='<p>'+escapeText(result.reason)+'</p>';
+ }
  if(arcade)sub='<p>'+escapeText(result.reason)+'</p>';
  if(arcade)title=human.won?'You won!':'Round over';
  dialog(title,sub+extras()+scoreboard()+(final?((net.seat===0?btn('againRoom','Back to room'):'<p>Waiting for the host to return to the room.</p>')+ghost('endExit',net.seat===0?'Close room':'Leave room')):'<p>'+(matchRound+1===net.rounds?'Final scores':'Next round')+' in <strong id="nextIn"></strong></p>'),null,'gold');

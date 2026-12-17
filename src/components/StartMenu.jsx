@@ -155,13 +155,21 @@ export default function StartMenu() {
           </g>
         </svg>
 
-        <button id="friends" className="action">
+        <button id="blitz" className="action">
+          <svg viewBox="0 0 48 48" aria-hidden="true" className="icon" stroke="currentColor" strokeWidth="3">
+            <circle cx="18" cy="29" r="15" fill="#61eaff" />
+            <circle cx="35" cy="11" r="8" fill="#ff92ca" />
+            <path d="M10 28q1-6 7-7m15-10q0-3 3-3" stroke="white" fill="none" strokeLinecap="round" />
+          </svg>
+          Play Bubble Blitz
+        </button>
+        <button id="friends" className="action blue">
           <Icon name="team" />
           Play with friends
         </button>
         <button id="play" className="action blue">
           <Icon name="play" />
-          Play solo
+          Solo modes
         </button>
         <div className="minor">
           <button id="custom" className="link">

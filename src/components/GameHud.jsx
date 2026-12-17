@@ -7,9 +7,11 @@ export default function GameHud() {
       <div id="blackout" className="layer" hidden />
       <div id="arcNotice" hidden />
       <div id="powers" hidden>{Array.from({length:5},(_,i)=><button key={i} id={'power'+i} />)}</div>
+      <canvas id="bubbleFx" className="layer" aria-hidden="true" hidden />
+      <div id="blitzBanner" hidden />
       <div id="labels" className="layer" />
       <div id="danger" className="layer" />
-      <canvas id="radar" width="240" height="240" aria-label="Crow Rush court map" hidden />
+      <canvas id="radar" width="240" height="240" aria-label="Court map" hidden />
       <div id="stacks">
         <div className="chip" id="role" />
         <div className="chip" id="eggs" />

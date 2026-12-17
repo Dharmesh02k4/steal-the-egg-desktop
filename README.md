@@ -2,9 +2,20 @@
 
 Exact React conversion of **Steal the Egg Multiplayer**, preserving all 3D graphics, embedded fonts, courts (Sunset & Galaxy), character customization, procedural Web Audio, and PeerJS WebRTC multiplayer.
 
+## Bubble Blitz
+
+Choose **Play Bubble Blitz** for a solo run, **Solo modes → Guard & fire** to protect the nest, or **Play with friends → Bubble Blitz** to host a room. Refresh all players’ tabs before joining after a game update.
+
+- **Aim and fire.** Drag to look around. Hold the left mouse button, E (the Grab key), or FIRE on a touchscreen. The sight turns gold over a rival and green over a trapped teammate. Shots trap rivals for up to 1.1 seconds or free a teammate instantly. After popping, players are immune to another bubble for 2.25 seconds.
+- **Run or guard.** Eight runners race four Crows. Run through the nest to pick up an egg automatically and take it to your letter for 2 team points. As a Crow, touch a runner or use Space or Tag within reach to score 1. Runners can jump over shots and tags. A tag shield protects against tags only.
+- **Switch sides.** Tagged runners join the Crows for up to eight seconds. Every third delivery or a delivery by the last runner rescues up to two teammates. If all runners get caught, everyone returns to their starting team and play continues.
+- **Beat the clock.** After 30 seconds shots bounce once. After 60 seconds each volley fires three bouncing shots. The higher team score at 90 seconds wins. Equal scores are a draw.
+
+The room host simulates movement, firing, hits, team changes and scoring. Players send aim and fire inputs. Bots lead moving targets, shoot at carriers and rescue teammates. Classic, Crow Rush and Arcade keep their own controls and objectives.
+
 ## Arcade
 
-Go to **Play solo → Arcade** or **Play with friends → Host Arcade**. Choose a mode and arena, then start or share the room code. Refresh all tabs before joining a room after an update. Rooms support 2–12 people, with bots filling the other seats. Egg Escape is solo only.
+Go to **Solo modes → Arcade** or **Play with friends → Host Arcade**. Choose a mode and arena, then start or share the room code. Refresh all tabs before joining a room after an update. Rooms support 2–12 people, with bots filling the other seats. Egg Escape is solo only.
 
 | Mode | How to win |
 | --- | --- |
@@ -26,7 +37,7 @@ Go to **Play solo → Arcade** or **Play with friends → Host Arcade**. Choose 
 
 ## Crow Rush
 
-Pick **Play solo** and choose **Run for eggs** or **Play as Crow**. For a group, choose **Play with friends → Crow Rush**. The host starts with 2–12 people and bots fill the rest. Everyone should refresh before joining a room after a version update.
+Pick **Solo modes** and choose **Run for eggs** or **Play as Crow**. For a group, choose **Play with friends → Crow Rush**. The host starts with 2–12 people and bots fill the rest. Everyone should refresh before joining a room after a version update.
 
 - **Two captains and ten runners** start on a larger court. The host can choose the first captain. The second is another person when at least four people play, otherwise a bot.
 - **Runners** have 90 seconds to deliver 16 eggs as a team. Hold E or tap Grab at the nest, then stand on your letter. Eggs return to the nest on staggered timers. Jump over tags or signal with Q to draw a bot away.

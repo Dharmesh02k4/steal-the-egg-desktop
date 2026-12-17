@@ -1,4 +1,5 @@
 import { resetPush, stepPush } from './push.js';
+import { stepBubbles, RELOAD } from './bubbles.js';
 
 export const SEATS = 12;
 export const EDGE = 7;
@@ -15,17 +16,18 @@ const distance = (a,b) => Math.hypot(a.x-b.x, a.z-b.z);
 const clamp = (v,lo,hi) => Math.max(lo, Math.min(hi, v));
 const timers = ['land','jumpCD','ping','reach','recover','grace','edge'];
 
-// Seat order stays fixed through conversions. The first two Crows cannot be rescued.
-export function createRush(players, order, random = Math.random) {
+// Seat order stays fixed through conversions. The starting Crows cannot be rescued.
+export function createRush(players, order, random = Math.random, blitz = false) {
   order.forEach((seat, slot) => {
-    const p = players[seat], crow = slot < 2;
+    const p = players[seat], crow = slot < 2 || (blitz && slot >= SEATS-2);
     const home = crow ? null : PADS[(slot-2)%4];
     const lane = Math.floor((slot-2)/4);
-    const x = crow ? 0 : home.x * (lane === 1 ? .65 : 1);
-    const z = crow ? (slot ? 2.5 : -2.5) : home.z * (lane === 2 ? .65 : 1);
+    const x = crow ? (slot<2 ? 0 : slot===SEATS-1 ? 2.5 : -2.5) : home.x * (lane === 1 ? .65 : 1);
+    const z = crow ? (slot>=2?0:slot?2.5:-2.5) : home.z * (lane === 2 ? .65 : 1);
     Object.assign(p, {
       x,z,home,crow,captain:crow,angle:Math.atan2(-x,-z),y:0,vy:0,vx:0,vz:0,
       grab:0,hold:0,secured:false,egg:-1,wind:0,center:0,won:false,score:0,tags:0,
+      trapped:0,safe:0,reload:0,returnAt:0,
       target:null,side:random()<.5 ? -1 : 1,commit:0,
       launch:crow ? 0 : 25 + lane*125 + Math.floor(random()*105),
     });
@@ -34,7 +36,7 @@ export function createRush(players, order, random = Math.random) {
     if (!crow) p.grace=180;
     if (p.rig) Object.assign(p.rig,{phase:0,strong:0,bend:0,lean:0});
   });
-  return { players, random, level:1, tick:0, secured:0, eggs:[-1,-1,-1,-1], converted:[], result:null };
+  return { players, random, blitz, level:1, tick:0, shots:[], serial:0, captures:0, secured:0, eggs:[-1,-1,-1,-1], converted:[], result:null };
 }
 
 // Negative egg states are either ready (-1) or counting up to a respawn.
@@ -44,16 +46,19 @@ export function stepRush(game, read, emit) {
   const {players, eggs} = game;
   game.tick++;
   for (let i=0;i<eggs.length;i++) if (eggs[i]<-1) eggs[i]++;
+  // Return recruits after eight seconds so everyone keeps playing.
+  while(game.blitz && game.converted.length && game.converted[0].returnAt<=game.tick) rescue(game,emit);
   const runners = players.filter(p=>!p.crow), crows = players.filter(p=>p.crow);
   const inputs = players.map(p => p.person ? read(p) : p.crow
     ? hunt(p,game,runners,crows) : raid(p,game,crows,runners));
   for (const p of players) move(p,inputs[p.index],emit);
-  stepPush(runners,inputs,game.tick,emit);
+  if(game.blitz) stepBubbles(game,inputs,emit,EDGE);
+  stepPush(runners.filter(p=>!p.trapped),inputs,game.tick,emit);
 
   // Resolve tags before banking. A new Crow never gets to tag on the same tick.
   for (const c of crows) {
     c.center = distance(c,nest)<1.3 ? Math.min(60,c.center+1) : 0;
-    if (c.recover || c.center>=60) { c.wind=0; continue; }
+    if (c.trapped || c.recover || c.center>=60) { c.wind=0; continue; }
     const swing = c.wind>0 && --c.wind===0;
     let victim = null, reach = swing ? TAG_RANGE : .49;
     for (const p of runners) {
@@ -63,10 +68,12 @@ export function stepRush(game, read, emit) {
     }
     if (victim) {
       c.angle=Math.atan2(victim.x-c.x,victim.z-c.z);
-      c.recover=240; c.reach=10; c.wind=0; c.score++; c.tags++;
+      c.recover=game.blitz?156:240; c.reach=10; c.wind=0; c.score++; c.tags++; game.captures++;
       if (victim.egg>=0) eggs[victim.egg]=-1;
-      switchSide(victim,true);
+      switchSide(victim,true,game.blitz);
+      victim.returnAt=game.tick+480;
       game.converted.push(victim);
+      if(game.blitz) emit('caught',c);
       emit('convert',victim);
     } else if (swing) {
       c.reach=10; c.recover=48; emit('miss',c);
@@ -75,38 +82,50 @@ export function stepRush(game, read, emit) {
     }
   }
   for (const p of runners) {
-    if (p.crow) continue;
+    if (p.crow || p.trapped) continue;
     if (p.egg<0) {
       const slot=eggs.indexOf(-1);
-      p.grab=slot!==-1 && inputs[p.index].wants && !p.y && distance(p,nest)<=1 ? p.grab+1 : 0;
+      p.grab=slot!==-1 && ((game.blitz && p.person) || inputs[p.index].wants) && !p.y && distance(p,nest)<=1 ? p.grab+1 : 0;
       if (p.grab>=5) {
-        p.grace=Math.max(74,p.grace); p.egg=slot; eggs[slot]=p.index; p.grab=0; emit('grab',p);
+        p.grace=Math.max(game.blitz?88:74,p.grace); p.egg=slot; eggs[slot]=p.index; p.grab=0; emit('grab',p);
       }
     } else {
       p.hold=!p.y && distance(p,p.home)<=.82 ? p.hold+1 : 0;
       if (p.hold<8) continue;
-      eggs[p.egg]=-211-p.egg*90;
+      eggs[p.egg]=game.blitz ? -155-p.egg*68 : -211-p.egg*90;
       p.egg=-1; p.hold=0; p.grace=125; p.score+=2; p.launch=game.tick+50;
       game.secured++; emit('home',p);
       // One runner left? Their next delivery always triggers a rescue.
-      const rescue=game.secured%RESCUE===0 || game.converted.length===SEATS-3;
-      if (rescue) for (let i=0;i<2 && game.converted.length;i++) {
-        const saved=game.converted.shift();
-        switchSide(saved,false);
-        saved.launch=game.tick;
-        emit('rescue',saved);
+      if (game.secured%RESCUE===0 || game.converted.length===SEATS-(game.blitz?5:3)){
+        for(let i=0;i<2 && game.converted.length;i++) rescue(game,emit);
       }
-      if (game.secured===GOAL) break;
+      if(!game.blitz && game.secured===GOAL) break;
     }
   }
-  if (game.secured>=GOAL) return finish(game,false,'All '+GOAL+' eggs delivered!');
-  if (players.every(p=>p.crow)) return finish(game,true,'Every runner joined the Crows!');
-  if (game.tick>=LIMIT) return finish(game,true,'The Crows held the nest until time ran out.');
+  if(!game.blitz){
+    if (game.secured>=GOAL) return finish(game,false,'All '+GOAL+' eggs delivered!');
+    if (players.every(p=>p.crow)) return finish(game,true,'Every runner joined the Crows!');
+    if (game.tick>=LIMIT) return finish(game,true,'The Crows held the nest until time ran out.');
+    return;
+  }
+  // A clean sweep restarts the chase, never the clock.
+  if(players.every(p=>p.crow)){
+    while(game.converted.length) rescue(game,emit);
+    emit('sweep',players[0]);
+  }
+  if(game.tick>=LIMIT) return finishBlitz(game);
 }
 
-function switchSide(p,crow) {
+function rescue(game,emit){
+  const saved=game.converted.shift();
+  switchSide(saved,false,game.blitz);
+  saved.launch=game.tick;
+  emit('rescue',saved);
+}
+
+function switchSide(p,crow,blitz) {
   Object.assign(p,{crow,egg:-1,grab:0,hold:0,wind:0,reach:0,ping:0,center:0,
-    recover:crow?180:0,grace:crow?0:240,jumpCD:0,commit:0,target:null});
+    trapped:0,safe:100,returnAt:0,recover:crow?(blitz?75:180):0,grace:crow?0:(blitz?155:240),jumpCD:0,commit:0,target:null});
   resetPush(p);
 }
 
@@ -120,8 +139,24 @@ function finish(game,crowWins,reason) {
   return game.result={crowWins,reason};
 }
 
+function finishBlitz(game) {
+  const crowWins=game.captures>2*game.secured, tie=game.captures===2*game.secured;
+  for(const p of game.players){
+    p.won=!tie && p.crow===crowWins;
+    p.vx=p.vz=p.wind=p.grab=p.hold=p.ping=p.trapped=0;
+  }
+  game.shots.length=0;
+  const reason='Runners '+(game.secured*2)+' · Crows '+game.captures;
+  return game.result={crowWins,reason};
+}
+
 function move(p,u,emit) {
   for (const k of timers) if (p[k]) p[k]--;
+  if(p.trapped){
+    p.x=clamp(p.x+p.vx/60,-EDGE,EDGE); p.z=clamp(p.z+p.vz/60,-EDGE,EDGE);
+    p.vx*=.91; p.vz*=.91;
+    return;
+  }
   if (!p.crow && u.ping && !p.ping) { p.ping=120; emit('ping',p); }
   if (!p.crow && u.jump && !p.y && !p.jumpCD) {
     p.vy=5.76; p.jumpCD=65; emit('jump',p);
@@ -147,7 +182,7 @@ function move(p,u,emit) {
       p.edge=36;
     }
   }
-  if (Math.hypot(p.vx,p.vz)>.17) {
+  if (Math.hypot(p.vx,p.vz)>.17 && (!p.person || p.reload<RELOAD-11)) {
     const turn=Math.atan2(p.vx,p.vz)-p.angle;
     p.angle+=Math.atan2(Math.sin(turn),Math.cos(turn))*.31;
   }
@@ -160,7 +195,7 @@ function hunt(p,game,runners,crows) {
     let best=Infinity;
     for (const r of runners) {
       const pursuit=crows.filter(c=>c!==p && c.target===r).length;
-      const cost=distance(p,r)+pursuit*4+(r.grace?8:0)-(r.egg>=0?3:0)-(r.ping>60?3.5:0);
+      const cost=distance(p,r)+pursuit*4-(r.trapped?2.6:0)+(r.grace?8:0)-(r.egg>=0?3:0)-(r.ping>60?3.5:0);
       if (cost<best) { p.target=r; best=cost; }
     }
     p.commit=game.tick+24+Math.floor(game.random()*20);

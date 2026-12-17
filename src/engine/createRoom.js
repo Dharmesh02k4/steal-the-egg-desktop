@@ -1,10 +1,11 @@
+import { packShots } from './bubbles.js';
 import { validArcade, createArcade, stepArcade } from './arcade.js';
 import { chooseGuardTarget, shouldDodge } from './classicAI.js';
 import { resetPush, stepPush } from './push.js';
 
 import { createRush, stepRush, NAMES, SEATS } from './rush.js';
 
-export const ROOM_VERSION = 5;
+export const ROOM_VERSION = 6;
 
 // One authority per code, in the host's browser or a room server.
 // A connection has control of just one seat. Only this simulation may award eggs or points.
@@ -13,9 +14,9 @@ export function createRoom(code,send,drop,now=()=>Date.now()){
  const rand=Math.random,range=(a,b)=>a+rand()*(b-a),clamp=(x,a=0,b=1)=>min(b,max(a,x)),dist=(a,b)=>hypot(a.x-b.x,a.z-b.z),wrap=x=>atan2(sin(x),cos(x));
  const kits=[{top:0,cut:0,skin:0,glasses:1,hair:0,beard:0,gender:0},{top:2,cut:0,skin:1,glasses:2,hair:0,beard:1,gender:0},{top:1,cut:3,skin:2,glasses:0,hair:1,beard:0,gender:1},{top:4,cut:1,skin:3,glasses:0,hair:1,beard:0,gender:0},{top:5,cut:2,skin:4,glasses:0,hair:2,beard:0,gender:1}];
  const options={level:1},players=Array.from({length:5},(_,index)=>({index,score:0,person:false}));
- let arcade=null,rush=false, raid=null;
+ let arcade=null,blitz=false,rush=false, raid=null;
  let phase='empty',roster=Array(5).fill(null),handles=new Map(),events=[],rounds=5,night=0,first=-1,serial=0,epoch=0,nextTick=now(),phaseEnd=0,paused=0,lastState=0;
- const idle=()=>({dx:0,dz:0,wants:false,tag:false,jump:false,ping:false,push:false});
+ const idle=()=>({dx:0,dz:0,wants:false,tag:false,jump:false,ping:false,push:false,fire:false,aim:0});
  function cleanName(v){return String(v||'').normalize('NFKC').replace(/[^\p{L}\p{M}\p{N} ._-]/gu,'').trim().slice(0,16)}
  function cleanLook(obj){let out={};for(let [k,hi] of Object.entries({top:5,cut:3,skin:4,hair:4,glasses:2,gender:1,beard:1})){let v=obj?.[k];out[k]=Number.isInteger(v)?clamp(v,0,hi):0}return out}
  function eventFX(type,p){if(type!=='step'||events.length<7)events.push([type,p.index])}
@@ -25,14 +26,14 @@ export function createRoom(code,send,drop,now=()=>Date.now()){
   if(now()-s.inputTime>430)return idle();
   let cap=p.crow?4.8:p.egg>=0?3.6:4.2,d=max(1,hypot(u.dx,u.dz)/cap);
   let ret={...u,dx:u.dx/d,dz:u.dz/d};
-  u.power=0;u.pass=u.jump=u.tag=u.ping=u.push=false;s.ack=s.seq;return ret
+  u.power=0;u.fire=u.pass=u.jump=u.tag=u.ping=u.push=false;s.ack=s.seq;return ret
  }
  const homes=[[-3,-3],[3,-3],[-3,3],[3,3]].map(([x,z],i)=>({x,z,i,name:'ABCD'[i]})),origin={x:0,z:0},names=['You','Kabir','Mira','Dev','Anya'];
 let defender,runners,human,tick=0,secured=0,eggs=[-1,-1,-1,-1],crowLines=[0,0,0,0],crowLineEnd=[0,0,0,0],crowLineProg=[0,0,0,0],matchRound=0,order=[],limit=4500,result=null,startAt=0,age=0;
 const fixed=1/60;
 function resetRound(){
  if(rush){
-  raid=arcade?createArcade(players,order,arcade):createRush(players,order);
+  raid=arcade?createArcade(players,order,arcade):createRush(players,order,Math.random,blitz);
   tick=secured=0; eggs=raid.eggs; result=null;
   return;
  }
@@ -219,7 +220,7 @@ function simulate(){
 
  function greet(id){let seat=handles.get(id);send(id,{k:'welcome',v:ROOM_VERSION,code,seat,token:roster[seat].token})}
  function table(reason=''){
-  let data={k:'lobby',code,rush,arcade,rounds,night,first,phase,reason,people:roster.map((s,i)=>s?{i,name:s.name,look:s.look,ready:s.ready,alive:!!s.id,bot:false}:{i,name:NAMES[i],look:i<kits.length?kits[i]:{...kits[i%kits.length],top:i%6,hair:i%5},bot:true,ready:true,alive:true})};
+  let data={k:'lobby',code,rush,arcade,blitz,rounds,night,first,phase,reason,people:roster.map((s,i)=>s?{i,name:s.name,look:s.look,ready:s.ready,alive:!!s.id,bot:false}:{i,name:NAMES[i],look:i<kits.length?kits[i]:{...kits[i%kits.length],top:i%6,hair:i%5},bot:true,ready:true,alive:true})};
   all(data)
  }
  function all(data){for(let s of roster)if(s?.id)send(s.id,data)}
@@ -274,6 +275,7 @@ function simulate(){
   if(slot===0){
    night=m.night===1?1:0;phase='lobby';
    rush=m.rush===true;arcade=rush?validArcade(m.arcade,true):null;
+   blitz=rush&&!arcade&&m.blitz===true;
    if(rush){
     rounds=1;
     while(roster.length<SEATS){
@@ -309,6 +311,9 @@ function simulate(){
   if(!Number.isFinite(m.dx)||!Number.isFinite(m.dz))return;
   let u=s.move;s.seq=m.seq;s.inputTime=stamp;
   u.dx=clamp(m.dx,-5,5);u.dz=clamp(m.dz,-5,5);u.wants=!!m.wants;
+  if(blitz && m.fire && Number.isFinite(m.aim)){
+   u.fire=true;u.aim=wrap(m.aim);
+  }
   u.pass||=!!m.pass;if(Number.isInteger(m.power)&&m.power>=1&&m.power<=5)u.power=m.power;
   u.jump||=!!m.jump;u.tag||=!!m.tag;u.ping||=!!m.ping;u.push||=!!m.push
  }
@@ -337,8 +342,9 @@ function simulate(){
   let st={k:'state',n:++serial,epoch,phase,tick,matchRound,order,secured,eggs:eggs.slice(),lines:crowLines.slice(),lineEnd:crowLineEnd.slice(),lineProg:crowLineProg.map(v=>round(v*100)),until:max(0,phaseEnd-(paused||lastState)),events,
    lost:paused&&wait?[wait.name,max(0,wait.deadline-lastState)]:null,
    result:result?[result.crowWins,result.reason,result.victim?.index??-1]:null,
-   frames:players.map(p=>[round(p.x*1000),round(p.z*1000),round(p.y*1000),round(p.vx*1000),round(p.vz*1000),round(p.vy*1000),round(wrap(p.angle)*1000),p.egg,+p.secured,p.grab,p.hold,p.center,p.recover,p.wind,p.reach,p.land,p.ping,p.jumpCD,p.score,p.axis==='x'?1:0,+p.won,roster[p.index]?.ack||0,p.pushCD,p.charge,p.shield,...(rush?[+p.crow,p.grace]:[])])};
+   frames:players.map(p=>[round(p.x*1000),round(p.z*1000),round(p.y*1000),round(p.vx*1000),round(p.vz*1000),round(p.vy*1000),round(wrap(p.angle)*1000),p.egg,+p.secured,p.grab,p.hold,p.center,p.recover,p.wind,p.reach,p.land,p.ping,p.jumpCD,p.score,p.axis==='x'?1:0,+p.won,roster[p.index]?.ack||0,p.pushCD,p.charge,p.shield,...(rush?[+p.crow,p.grace]:[]),...(blitz?[p.trapped,p.safe,p.reload,max(0,p.returnAt-tick)]:[])])};
   events=[];
+  if(blitz){st.shots=packShots(raid.shots);st.captures=raid.captures}
   if(!arcade)return all(st);
   // Only the traitor gets the secret until scores are final.
   st.arcade=raid.a;
