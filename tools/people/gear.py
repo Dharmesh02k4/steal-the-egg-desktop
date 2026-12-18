@@ -130,24 +130,26 @@ def belt(surface, J, y, width=.045, colour=WEB, pouches=True, colour_pouch=CANVA
 
 
 def shoulder_straps(surface, J, x, top, bottom, width=.04, colour=WEB):
-    """Pack straps looping over each shoulder in a vertical plane."""
-    parts = []
+    """Pack straps: up the chest from the belt, over each shoulder and down the back, joined by a sternum strap."""
+    parts, cz, arc_y = [], J['chest'][2] + .01, top - .09
+    rays = [((y, 0.), (0, 0, 1)) for y in np.linspace(bottom, arc_y, 9)[:-1]]
+    rays += [((arc_y, 0.), (0, np.sin(a), np.cos(a))) for a in np.linspace(0, np.pi, 9)]
+    rays += [((y, 0.), (0, 0, -1)) for y in np.linspace(arc_y, bottom, 9)[1:]]
     for sx in (-1, 1):
-        c = np.array([sx * x, (top + bottom) / 2, J['chest'][2] + .01])
         pts, nrm = [], []
-        for a in np.linspace(-2.75, 2.75, 30):                 # back-low, over the top, front-low
-            d = np.array([0, np.cos(a), np.sin(a)])
-            h = surface.hit(c, d)
-            if h is None:
-                continue
-            pts.append(h[0])
-            nrm.append(normalize(d * .6 + h[1] * .4))
+        for (y, _), d in rays:
+            h = surface.hit([sx * x, y, cz], d)
+            if h is not None:
+                pts.append(h[0])
+                nrm.append(normalize(np.asarray(d, float) * .6 + h[1] * .4))
         pts, nrm = np.array(pts), np.array(nrm)
-        keep = pts[:, 1] > bottom
-        pts, nrm = pts[keep], nrm[keep]
         chain = np.array([[i, i + 1] for i in range(len(pts) - 1)])
-        pts = smooth(pts, chain, steps=2) + nrm * .004
-        parts.append(ribbon(pts, nrm, [1, 0, 0], width, .007, surface.weights(pts - nrm * .01), colour))
+        pts = smooth(pts, chain, steps=2) + nrm * .005
+        parts.append(ribbon(pts, nrm, [1, 0, 0], width, .007, surface.weights(pts - nrm * .012), colour))
+    y = arc_y - .1
+    row = [surface.hit([u * x, y, cz], [0, 0, 1]) for u in np.linspace(-1, 1, 7)]
+    pts = np.array([h[0] for h in row]) + [0, 0, .006]
+    parts.append(ribbon(pts, np.tile([0, 0, 1.], (len(pts), 1)), [0, 1, 0], .022, .006, surface.weights(pts - [0, 0, .014]), colour))
     return Part.join(parts)
 
 
