@@ -2,7 +2,6 @@
 // so movement, cooldowns and rules are identical. Navigation uses the arena graph
 // with jump links on stepping stones and the rope-bridge plank gaps.
 import { CONFIG, DT, RISE_G, FALL_G } from './game.config.ts';
-import { arena } from './arena.js';
 import { groundHeight, clearLine } from './collision.js';
 import { BTN, ROLE, LIFE, EGG, PHASE, FX, emptyCmd } from './protocol.js';
 import { hypot, sin, cos, atan2, abs, min, max, clamp, wrap, PI, sqrt } from './math.js';
@@ -134,7 +133,7 @@ export function thinkBot(M, p, W) {
 
 // Follow the nav graph; returns a world-space direction and whether to jump.
 function steer(M, p, W, B, goal, near, avoidStones) {
-  const A = arena(), nodes = A.nav.nodes, m = p.mv;
+  const A = M.layout, nodes = A.nav.nodes, m = p.mv;
   const out = { x: 0, z: 0, jump: false, walk: false, sprint: false };
   const dg = hypot(goal.x - m.x, goal.z - m.z);
   if (dg < near) return out;
@@ -254,7 +253,7 @@ function gunPlan(M, p, W, B, lvl, plan) {
 }
 
 function stealerHeist(M, p, W, B) {
-  const A = arena(), lvl = B.difficulty ?? M.difficulty ?? 1, plan = {};
+  const A = M.layout, lvl = B.difficulty ?? M.difficulty ?? 1, plan = {};
   if (p.egg >= 0) {
     let best = null, bd = Infinity;
     for (const v of A.vaults) { const d = hypot(v.x - p.mv.x, v.z - p.mv.z); if (d < bd) { bd = d; best = v; } }
@@ -265,7 +264,7 @@ function stealerHeist(M, p, W, B) {
   }
   const dropped = M.eggs.filter((e) => e.state === EGG.DROPPED).sort((a, b) => hypot(a.x - p.mv.x, a.z - p.mv.z) - hypot(b.x - p.mv.x, b.z - p.mv.z))[0];
   const nestEggs = M.eggs.filter((e) => e.state === EGG.NEST);
-  const target = dropped || nestEggs.sort((a, b) => ((a.id + p.seat) % 4) - ((b.id + p.seat) % 4))[0];
+  const target = dropped || nestEggs.sort((a, b) => ((a.id + p.seat) % M.eggs.length) - ((b.id + p.seat) % M.eggs.length))[0];
   if (!target) { const v = A.vaults[p.vault]; plan.goal = { x: v.x, y: C.arena.ground, z: v.z }; return plan; }
   const d = hypot(target.x - p.mv.x, target.z - p.mv.z);
   plan.goal = { x: target.x, y: target.y, z: target.z }; plan.near = 0.9;
@@ -274,7 +273,7 @@ function stealerHeist(M, p, W, B) {
 }
 
 function protector(M, p, W, B) {
-  const A = arena(), lvl = B.difficulty ?? M.difficulty ?? 1, plan = {};
+  const A = M.layout, lvl = B.difficulty ?? M.difficulty ?? 1, plan = {};
   const carriers = M.players.filter((q) => q.role === ROLE.STEALER && alive(q) && q.egg >= 0);
   let target = null;
   for (const q of carriers) if (!target || dist(p, q) < dist(p, target)) target = q;
@@ -294,7 +293,7 @@ function protector(M, p, W, B) {
     return plan;
   }
   // Guard the altar ring.
-  const k = M.players.filter((q) => q.role === ROLE.PROTECTOR && q.seat < p.seat).length, a = (k / 4) * PI * 2 + B.t * 0.15;
+  const k = M.players.filter((q) => q.role === ROLE.PROTECTOR && q.seat < p.seat).length, a = (k / M.eggs.length) * PI * 2 + B.t * 0.15;
   plan.goal = { x: sin(a) * 6.5, y: A.tier2, z: cos(a) * 6.5 }; plan.near = 1; plan.sprint = false;
   return plan;
 }

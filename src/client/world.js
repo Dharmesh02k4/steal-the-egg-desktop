@@ -2,10 +2,10 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { instances, prop, instanceCuller } from './collection.js';
-import { arena } from '../shared/arena.js';
+import { habitats, plantGrove } from './biomes.js';
 import { CONFIG } from '../shared/game.config.ts';
 import { surfaceMaterial, worldUniforms } from './materials.js';
-import { createLava, createSky, createBackdrop, mulberry } from './lavaSky.js';
+import { HAZE, skyUniforms, createLava, createSky, createBackdrop, mulberry } from './lavaSky.js';
 
 const G = CONFIG.arena.ground;
 
@@ -30,7 +30,7 @@ const N3 = noise3(9);
 // Bucketed geometry: local-space attributes are stored before transforming so bricks/wood
 // stay aligned with each rotated piece after merging.
 class Buckets {
-  constructor() { this.map = new Map(); }
+  constructor() { this.map = new Map(); this.batches = []; }
   add(key, geo, { x = 0, y = 0, z = 0, rot = 0, local = false, sway = null } = {}) {
     geo = geo.index ? geo.toNonIndexed() : geo;
     if (!geo.attributes.normal) geo.computeVertexNormals();
@@ -57,14 +57,63 @@ class Buckets {
   build(materials, parent) {
     for (const [key, list] of this.map) {
       const geo = mergeGeometries(list, false);
-      list.forEach((g) => g.dispose());
       geo.computeBoundingSphere();
+      if (geo.attributes.position.count > 1500) {
+        this.batches.push(terrainCuller(geo, list));
+      }
+      list.forEach((g) => g.dispose());
       const m = new THREE.Mesh(geo, materials[key]);
       m.castShadow = key !== 'glow' && key !== 'rope'; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix();
       m.name = key;
       parent.add(m);
     }
+    this.map.clear();
   }
+}
+
+// On Low there are no off-camera shadow casters. Keep one draw per
+// material and only upload indices when a chunk enters or leaves the view.
+function terrainCuller(geometry, list) {
+  let count = 0;
+  const chunks = list.map((part) => {
+    part.computeBoundingSphere();
+    const start = count;
+    count += part.attributes.position.count;
+    return { start, end: count, bounds: part.boundingSphere, visible: true };
+  });
+  // Vertices wholly submerged below the lowest lava level are never visible from play.
+  const position = geometry.attributes.position;
+  const keep = new Uint8Array(count / 3);
+  for (let i = 0; i < count; i += 3) {
+    keep[i / 3] = Math.max(position.getY(i), position.getY(i + 1), position.getY(i + 2)) > -.25;
+  }
+  const data = count > 65535 ? new Uint32Array(count) : new Uint16Array(count);
+  const indices = new THREE.BufferAttribute(data, 1).setUsage(THREE.DynamicDrawUsage);
+  geometry.setIndex(indices);
+  const update = (frustum) => {
+    let changed = geometry.drawRange.count === Infinity;
+    for (const c of chunks) {
+      const visible = !frustum || frustum.intersectsSphere(c.bounds);
+      if (visible !== c.visible) { c.visible = visible; changed = true; }
+    }
+    if (!changed) return;
+    let n = 0;
+    for (const c of chunks) {
+      if (!c.visible) continue;
+      for (let i = c.start; i < c.end; i += 3) {
+        if (!keep[i / 3]) continue;
+        data[n++] = i;
+        data[n++] = i + 1;
+        data[n++] = i + 2;
+      }
+    }
+    geometry.setDrawRange(0, n);
+    indices.clearUpdateRanges();
+    if (n) indices.addUpdateRange(0, n);
+    indices.needsUpdate = true;
+  };
+  update(null);
+  return update;
 }
 
 // Rock column: flat walkable top that matches the collision radius, fractured cliff flanks
@@ -147,8 +196,27 @@ function contactMap(solids) {
   ctx.fillStyle = 'white';
   ctx.fillRect(0, 0, 768, 768);
   ctx.setTransform(6, 0, 0, 6, 384, 384);
+  // Project a soft canopy shadow from the key light. This is baked even
+  // on phones where there is no live directional shadow pass.
+  const rand = mulberry(622);
   for (const s of solids) {
-    if (!['crate', 'pillar', 'bridgePillar', 'pedestal', 'boulder', 'ruin', 'rail', 'stairs'].includes(s.kind)) continue;
+    if (s.kind !== 'trunk') continue;
+    ctx.save();
+    ctx.translate(s.x, s.z);
+    const reach = s.height * 1.28;
+    ctx.strokeStyle = 'rgba(0,0,0,.34)';
+    ctx.lineWidth = .56;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(reach, reach); ctx.stroke();
+    ctx.translate(reach, reach);
+    ctx.fillStyle = 'rgba(0,0,0,.23)';
+    for (let j = 0; j < 16; j++) {
+      ctx.rotate(2.4);
+      ctx.beginPath(); ctx.ellipse(2, 0, 2 + rand(), .36 + rand() * .5, 0, 0, 6.29); ctx.fill();
+    }
+    ctx.restore();
+  }
+  for (const s of solids) {
+    if (!['crate', 'pillar', 'bridgePillar', 'pedestal', 'boulder', 'trunk', 'ruin', 'rail', 'stairs'].includes(s.kind)) continue;
     ctx.save();
     ctx.translate(s.x, s.z);
     ctx.rotate(-s.rot || 0);
@@ -166,8 +234,14 @@ function contactMap(solids) {
   return map;
 }
 
-export function buildWorld(R, tex) {
-  const A = arena(), root = new THREE.Group(), B = new Buckets();
+export function buildWorld(R, tex, A) {
+  const h = habitats[A.spec.id];
+  HAZE.setHex(h.haze);
+  skyUniforms.uZenith.value.setHex(h.zenith);
+  skyUniforms.uDay.value = h.tree ? 1 : 0;
+  worldUniforms.uFloor.value.setHex(h.floor);
+  worldUniforms.uCoverage.value = h.coverage;
+  const root = new THREE.Group(), B = new Buckets();
   tex.contact = contactMap(A.solids);
   const mats = {
     rock: surfaceMaterial(tex, { kind: 'rock', scale: 0.2, ash: 0.46, stretch: 0.42, bump: 0.85, bumpTop: 0.5 }),
@@ -350,9 +424,24 @@ export function buildWorld(R, tex) {
     B.add('glow', inner, { x: v.x, z: v.z });
   }
   // Distant rock spires in the lava sea for depth.
+  const spires = [];
   for (let i = 0; i < 26; i++) {
     const a = rand() * Math.PI * 2, d = 75 + rand() * 64, r = 4 + rand() * 7;
-    B.add('rock', rockColumn(r, 3 + rand() * 13, -6, i * 13, 10, 1.36), { x: Math.cos(a) * d, z: Math.sin(a) * d });
+    const x = Math.cos(a) * d, z = Math.sin(a) * d;
+    const y = 3 + rand() * (h.tree ? 31 : 13);
+    B.add('rock', rockColumn(r, y, -6, i * 13, 10, 1.36), { x, z });
+    spires.push({ x, y, z, r });
+  }
+  if (h.tree && A.spec.id !== 'dunes') {
+    // Lower, nearer ring of karst stacks. Keep an open gap opposite
+    // each bridge to frame the tower beyond.
+    for (let i = 0; i < 24; i++) {
+      const a = (i + .5) * Math.PI / 12, d = 66 + rand() * 13;
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      const r = 6 + rand() * 5, y = 2 + rand() * 12;
+      B.add('rock', rockColumn(r, y, -5, i * 71, 12, 1.14), { x, z });
+      spires.push({ x, y, z, r });
+    }
   }
   B.build(mats, root);
 
@@ -369,7 +458,12 @@ export function buildWorld(R, tex) {
     return { x: Math.sin(a) * d, y: 4, z: Math.cos(a) * d, yaw: a + Math.PI, scale: i % 3 ? .74 : 1.35 };
   });
   instances(root, 'Watchtower', towers);
-  R.cullProps = instanceCuller(root.children.filter((o) => o.isInstancedMesh));
+  const groveQuality = plantGrove(root, A, spires);
+  const cullInstances = instanceCuller(root.children.filter((o) => o.isInstancedMesh));
+  R.cullProps = (camera, shadows) => {
+    const frustum = cullInstances(camera, shadows);
+    for (const update of B.batches) update(shadows ? null : frustum);
+  };
 
 
   // Scattered rubble on island tops (instanced).
@@ -398,6 +492,7 @@ export function buildWorld(R, tex) {
   const terrain = root.children.filter((o) => o.material?.userData.terrain)
     .map((mesh) => ({ mesh, material: mesh.material }));
   R.onQualityWorld = (q) => {
+    groveQuality(q);
     pebbles.visible = q.lod > 0;
     lava.material.uniforms.uWave.value = q.lod ? 1 : 0;
     for (const { mesh, material } of terrain) {
@@ -405,7 +500,21 @@ export function buildWorld(R, tex) {
     }
   };
   R.scene.add(root);
-  return { root, lava, sky, mats, braziers, vents, pedestals };
+  function dispose() {
+    root.removeFromParent();
+    const materials = new Set(Object.values(mats));
+    root.traverse((o) => {
+      if (o.isInstancedMesh) o.dispose();
+      if (!o.userData.sharedAsset) o.geometry?.dispose();
+      if (o.material && (!o.userData.sharedAsset || o.userData.ownedMaterial)) materials.add(o.material);
+    });
+    for (const mat of materials) {
+      mat.userData.simple?.dispose();
+      mat.dispose();
+    }
+    tex.contact.dispose();
+  }
+  return { root, lava, sky, mats, braziers, vents, pedestals, dispose };
 }
 
 export function updateWorld(W, t, lavaLevel) {

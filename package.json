@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test",
+    "test:rooms": "node tools/check-rooms.mjs",
     "test:render": "node tools/check-render.mjs"
   },
   "dependencies": {

@@ -1,18 +1,19 @@
+import { arenaSpec, SIZES } from '../shared/arenas.js';
 import { CONFIG } from '../shared/game.config.ts';
 import { createMatch, stepMatch, packFrame, packPrivate, packMatch, pickVault, statsOf, debugOp } from '../shared/match.js';
 import { unpackCmd, emptyCmd } from '../shared/protocol.js';
 
-export const ROOM_VERSION = 7;
-export const SEATS = 8;
-const TEAM = CONFIG.match.teamSize;
+export const ROOM_VERSION = 8;
+export const SEATS = 2 * Math.max(...SIZES);
 
 // One authority per code, in the host's browser or a room server.
 // A connection has control of just one seat. Only this simulation may award eggs or points.
 // v2 keeps the v1 room lifecycle (join, resume tokens, lobby, ready, pause on disconnect,
-// rate limits, snapshots) and swaps the game simulation for the 4v4 Heist → Escape match.
+// rate limits, snapshots) and swaps the game simulation for the Heist → Escape match.
 export function createRoom(code, send, drop, now = () => Date.now(), { localOnly = false } = {}) {
   const { max, round, floor, min } = Math;
   const clamp = (x, a = 0, b = 1) => min(b, max(a, x));
+  let teamSize = CONFIG.match.teamSize, arenaId = 'caldera';
   let phase = 'empty', roster = Array(SEATS).fill(null), handles = new Map(), serial = 0, epoch = 0, nextTick = now(), phaseEnd = 0, paused = 0, lastState = 0;
   let difficulty = CONFIG.bots.difficulty, suddenDeath = CONFIG.match.suddenDeath, bots = { A: 0, B: 0 };
   let debugRoom = false, resultHold = false, match = null, lineup = [], roundIndex = 0, rounds = [], score = { A: 0, B: 0 }, stats = [], finalInfo = null, events = [];
@@ -24,31 +25,31 @@ export function createRoom(code, send, drop, now = () => Date.now(), { localOnly
 
   function eventFX(type, ...args) { if (events.length < 96) events.push([type, ...args]); }
   function greet(id) { let seat = handles.get(id); send(id, { k: 'welcome', v: ROOM_VERSION, code, seat, token: roster[seat].token }); }
-  // Lobby table: two teams of four, people first, then explicit bots, then open seats.
+  // Lobby table: two teams, people first, then explicit bots, then open seats.
   function teams() {
     const out = { A: [], B: [] };
     roster.forEach((s, i) => { if (s) out[s.team].push({ slot: i, name: s.name, look: s.look, ready: s.ready, alive: !!s.id, bot: false, team: s.team }); });
     let b = 0;
     for (const t of ['A', 'B']) {
-      const extra = min(bots[t], TEAM - out[t].length);
+      const extra = min(bots[t], teamSize - out[t].length);
       for (let k = 0; k < extra; k++, b++) out[t].push({ slot: -1, name: CONFIG.bots.names[b % 8], look: kits[(b + (t === 'B' ? 4 : 0)) % 8], ready: true, alive: true, bot: true, team: t });
     }
     return out;
   }
   function table(reason = '') {
     const t = teams();
-    all({ k: 'lobby', code, phase, reason, difficulty, suddenDeath, teams: t, lineup: lineup.map((l) => ({ slot: l.slot, name: l.name, team: l.team, bot: l.bot, look: l.look })), round: roundIndex, score, rounds, final: finalInfo, people: roster.map((s, i) => s ? { i, name: s.name, ready: s.ready, alive: !!s.id, team: s.team } : null) });
+    all({ k: 'lobby', code, phase, reason, teamSize, arenaId, difficulty, suddenDeath, teams: t, lineup: lineup.map((l) => ({ slot: l.slot, name: l.name, team: l.team, bot: l.bot, look: l.look })), round: roundIndex, score, rounds, final: finalInfo, people: roster.map((s, i) => s ? { i, name: s.name, ready: s.ready, alive: !!s.id, team: s.team } : null) });
   }
   function all(data) { for (let s of roster) if (s?.id) send(s.id, data); }
   function reject(id, why) { send(id, { k: 'reject', why }); drop(id); }
   function scrub() { for (let s of roster) if (s) { s.queue = []; s.lastCmd = idle(); s.seq = s.ack = 0; s.inputTime = 0; } }
 
-  // Build the 4v4 lineup: people keep their team, bots fill every empty slot.
+  // Build the match lineup: people keep their team, bots fill every empty slot.
   function buildLineup() {
     const t = { A: [], B: [] };
     roster.forEach((s, i) => { if (s) t[s.team].push({ slot: i, name: s.name, look: s.look, team: s.team, bot: false }); });
     let b = 0;
-    for (const team of ['A', 'B']) while (t[team].length < TEAM) { t[team].push({ slot: -1, name: CONFIG.bots.names[b % 8], look: kits[(b + (team === 'B' ? 4 : 0)) % 8], team, bot: true }); b++; }
+    for (const team of ['A', 'B']) while (t[team].length < teamSize) { t[team].push({ slot: -1, name: CONFIG.bots.names[b % 8], look: kits[(b + (team === 'B' ? 4 : 0)) % 8], team, bot: true }); b++; }
     return [...t.A, ...t.B].map((l, seat) => ({ ...l, seat }));
   }
   function start() {
@@ -67,7 +68,7 @@ export function createRoom(code, send, drop, now = () => Date.now(), { localOnly
     epoch++;
     const plan = roundPlan(roundIndex);
     const prev = match ? new Map(match.players.map((p) => [p.seat, p.vault])) : new Map();
-    match = createMatch({ seats: lineup.map((l) => ({ ...l, vault: prev.get(l.seat) })), round: roundIndex, stealerTeam: plan.stealerTeam, score, suddenDeath: plan.suddenDeath, seed: (Math.random() * 1e9) | 0, difficulty });
+    match = createMatch({ arenaId, seats: lineup.map((l) => ({ ...l, vault: prev.get(l.seat) })), round: roundIndex, stealerTeam: plan.stealerTeam, score, suddenDeath: plan.suddenDeath, seed: (Math.random() * 1e9) | 0, difficulty });
     scrub(); phase = 'play'; nextTick = now(); events = []; table(); snapshot();
   }
   function endRound() {
@@ -120,17 +121,22 @@ export function createRoom(code, send, drop, now = () => Date.now(), { localOnly
     if (phase !== 'empty' && m.create) return reject(id, 'This code is in use. Please create a new room.');
     if (phase !== 'lobby' && phase !== 'empty') return reject(id, 'This match has started. Join when the players are back in the room.');
     if (!name) return reject(id, 'Enter a player name.');
-    slot = roster.indexOf(null); if (slot < 0) return reject(id, 'All ' + roster.length + ' seats are taken.');
+    if (phase === 'empty') {
+      if (SIZES.includes(m.teamSize)) teamSize = m.teamSize;
+      arenaId = arenaSpec(m.arenaId ?? 'caldera').id;
+    }
+    slot = roster.indexOf(null);
+    if (slot < 0 || humans('A') + humans('B') >= 2 * teamSize) return reject(id, 'All ' + 2 * teamSize + ' seats are taken.');
     const base = name.slice(0, 12); let suffix = 2;
     while (roster.some((s) => s && s.name.toLowerCase() === name.toLowerCase())) name = base + ' ' + suffix++;
     let token = Array.from(crypto.getRandomValues(new Uint8Array(18)), (a) => a.toString(16).padStart(2, '0')).join('');
-    const team = humans('A') <= humans('B') && humans('A') < TEAM ? 'A' : 'B';
+    const team = humans('A') <= humans('B') && humans('A') < teamSize ? 'A' : 'B';
     roster[slot] = { id, name, look: cleanLook(m.look), token, team, ready: slot === 0, last: now(), seq: 0, ack: 0, queue: [], lastCmd: idle(), inputTime: 0, rate: 0, at: now(), rtt: 0 };
-    if (bots[team] > TEAM - humans(team)) bots[team] = TEAM - humans(team);
+    if (bots[team] > teamSize - humans(team)) bots[team] = teamSize - humans(team);
     if (slot === 0) {
       phase = 'lobby';
       if (Number.isInteger(m.difficulty)) difficulty = clamp(m.difficulty, 0, 2);
-      if (m.solo === true) { bots = { A: TEAM - 1, B: TEAM }; debugRoom = m.debug === true; }
+      if (m.solo === true) { bots = { A: teamSize - 1, B: teamSize }; debugRoom = m.debug === true; }
     }
     handles.set(id, slot); greet(id); table();
   }
@@ -145,15 +151,21 @@ export function createRoom(code, send, drop, now = () => Date.now(), { localOnly
     if (m.k === 'ping') { send(id, { k: 'pong', t: Number.isFinite(m.t) ? m.t : 0 }); return; }
     if (phase === 'lobby') {
       if (m.k === 'ready' && i !== 0) { s.ready = !!m.on; table(); }
-      if (m.k === 'team' && (m.team === 'A' || m.team === 'B') && m.team !== s.team && humans(m.team) < TEAM) {
-        s.team = m.team; bots[m.team] = min(bots[m.team], TEAM - humans(m.team));
+      if (m.k === 'team' && (m.team === 'A' || m.team === 'B') && m.team !== s.team && humans(m.team) < teamSize) {
+        s.team = m.team; bots[m.team] = min(bots[m.team], teamSize - humans(m.team));
         for (let j = 1; j < roster.length; j++) if (roster[j] && j !== i) roster[j].ready = roster[j].ready && j !== i;
         table();
       }
       if (i === 0 && m.k === 'bot' && (m.team === 'A' || m.team === 'B')) {
-        bots[m.team] = clamp(bots[m.team] + (m.add ? 1 : -1), 0, TEAM - humans(m.team)); table();
+        bots[m.team] = clamp(bots[m.team] + (m.add ? 1 : -1), 0, teamSize - humans(m.team)); table();
       }
       if (i === 0 && m.k === 'settings') {
+        if (SIZES.includes(m.teamSize)) {
+          if (m.teamSize < max(humans('A'), humans('B'))) return table('Move players before reducing the team size.');
+          teamSize = m.teamSize;
+          for (const t of ['A', 'B']) bots[t] = min(bots[t], teamSize - humans(t));
+        }
+        if (arenaSpec(m.arenaId).id === m.arenaId) arenaId = m.arenaId;
         if (Number.isInteger(m.difficulty)) difficulty = clamp(m.difficulty, 0, 2);
         if (typeof m.suddenDeath === 'boolean') suddenDeath = m.suddenDeath;
         for (let j = 1; j < roster.length; j++) if (roster[j]) roster[j].ready = false; table();

@@ -114,7 +114,7 @@ export function createPlayers(R, labelsEl) {
       if (!v || !r) return;
       const hidden = v.life === LIFE.RESPAWNING || v.life === LIFE.ELIMINATED || v.life === LIFE.ESCAPED || o.hidden?.(i);
       r.mesh.visible = !hidden; e.shadow.visible = !hidden;
-      if (hidden) { e.goo.visible = false; if (e.tag) e.tag.style.display = 'none'; return; }
+      if (hidden) { e.goo.visible = false; if (e.tag) e.tag.style.display = 'none'; e.anim.tagVisible = false; return; }
       r.mesh.position.set(v.x, v.y, v.z);
       r.mesh.rotation.y = v.facing;
       const a = e.anim;
@@ -130,7 +130,15 @@ export function createPlayers(R, labelsEl) {
       const aiming = v.act === 2 || (i === o.me && o.aiming);
       const isHunter = v.role === ROLE.HUNTER, isStealer = v.role === ROLE.STEALER;
       setGun(e, v.life === LIFE.DOWNED ? -1 : isStealer ? v.weapon : isHunter ? 3 : -1);
+      const sin = Math.sin(v.facing), cos = Math.cos(v.facing);
+      const forward = v.vx * sin + v.vz * cos;
+      const lateral = v.vx * cos - v.vz * sin;
+      const accel = (forward - (a.forward ?? forward)) / Math.max(.008, o.dt);
+      a.forward = forward;
+      const terrain = !o.menu && v.grounded && !v.mantle && !v.dash && v.life === LIFE.ALIVE &&
+        (i === o.me || o.camera.position.distanceToSquared(r.mesh.position) < 25 ** 2);
       pose(r, {
+        forward, lateral, accel, terrain: terrain ? o.world : null,
         speed, turnRate, vy: v.vy, air: v.grounded ? 0 : 1, sprint: v.sprint, dash: v.dash, mantle: v.mantle ? (v.mantleProgress ?? a.mantle) : null, carry: v.egg >= 0,
         aiming, aimPitch: v.pitch, aimYaw: Math.abs(rel) < 1.6 ? rel : 0, act: v.act === 2 ? 0 : v.act, actAge: a.actAge,
         stuck: v.stuck, blind: v.blind, crawl: v.life === LIFE.DOWNED, limp: v.role === ROLE.STEALER && o.phase === 4 && v.hp < 35 && v.life === LIFE.ALIVE, crawlSpeed: speed, interact: v.inter > 0, slam: v.slam && !v.grounded,
@@ -153,7 +161,7 @@ export function createPlayers(R, labelsEl) {
       const immune = (v.immGlue || v.immBlind) && !v.stuck && !v.blind;
       // Immune: shiny silver rim on the visible body.
       if (immune) r.material.userData.uniforms.uRim.value.setRGB(1.1 + 0.4 * Math.sin(o.t * 10), 1.1 + 0.4 * Math.sin(o.t * 10), 1.25);
-      else r.material.userData.uniforms.uRim.value.setHex(TEAM_COLORS[e.team]).multiplyScalar(0.55);
+      else r.material.userData.uniforms.uRim.value.setHex(TEAM_COLORS[e.team]).multiplyScalar(o.menu ? .075 : .26);
       const wantXray = (v.reveal && e.team !== o.myTeam) || (mate && (v.life === LIFE.DOWNED || v.egg >= 0));
       // Through walls only: hide the outline whenever the character is in plain sight.
       const xray = wantXray && (o.occluded ? o.occluded(v) : false);
@@ -170,7 +178,8 @@ export function createPlayers(R, labelsEl) {
         tmpV.set(v.x, v.y + r.dim.top + .22, v.z).project(o.camera);
         const d = o.camera.position.distanceTo(r.mesh.position);
         const show = i !== o.me && tmpV.z < 1 && (mate || d < 22 || v.reveal) && !o.noTags;
-        e.tag.style.display = show ? '' : 'none';
+        if (a.tagVisible !== show) e.tag.style.display = show ? '' : 'none';
+        a.tagVisible = show;
         if (show) {
           const x = (tmpV.x * 0.5 + 0.5) * innerWidth, y = (-tmpV.y * 0.5 + 0.5) * innerHeight;
           e.tag.style.transform = `translate(${x | 0}px, ${y | 0}px) translate(-50%, -100%)`;

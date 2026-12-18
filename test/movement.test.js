@@ -84,3 +84,17 @@ test('rails block walking off the main bridge; stuck stops movement', () => {
   for (let i = 0; i < 60; i++) stepMovement(s, cmd({ my: 1, b: BTN.JUMP | BTN.DASH }), stuck, W);
   assert.ok(Math.hypot(s.x, s.z + 25) < 1e-6 && s.y === 5);
 });
+
+test('dash speed peaks mid-stride and a head-on collision stops it', () => {
+  const m = newMover(0, 5, -20), speeds = [];
+  for (let i = 0; i < 11; i++) {
+    stepMovement(m, cmd({ my: -1, b: BTN.DASH }), mods, W);
+    speeds.push(Math.abs(m.vz));
+  }
+  assert.ok(speeds[5] > speeds[0] && speeds[5] > speeds[10]);
+  assert.ok(Math.abs(m.z + 25) < .05);
+  const wall = newMover(0, 5, -24);
+  run(wall, cmd({ mx: 1, b: BTN.DASH }), 5);
+  assert.equal(wall.dashT, 0);
+  assert.ok(Math.abs(wall.x) < 1.31 && Math.abs(wall.vx) < .01);
+});

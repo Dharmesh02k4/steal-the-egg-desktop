@@ -1,9 +1,14 @@
 # Steal the Egg — Caldera Heist (v2)
 
-A 4v4 multiplayer browser game in a volcanic caldera. One mode: **Heist → Eruption → Escape**.
-Built with React + Vite + three.js, multiplayer over the original PeerJS rooms (no server needed).
+Play **1v1, 2v2, 3v3 or 4v4** in your browser. Pick an arena and team size before Quick Play or Create Room. The host can also change them in the lobby. Guests see the host's choices and ready up again when the rules change.
 
-![Caldera Heist with Blender equipment and the Sunbird relic](docs/screenshots/caldera-menu.jpg)
+![Emerald Jungle in a two-player team match](docs/screenshots/jungle-heist.jpg)
+
+## Arenas
+
+Emerald Jungle is the default. The original Caldera Nest remains available alongside Glacier Crown, Sunken Oasis, Cedar Highlands, Amethyst Rift, Red Rock Canyon, Coral Lagoon, Amber Vale, Obsidian Eclipse, Cloud Forest and Blossom Summit.
+
+All 12 share the four vaults, central Nest and rising lava. Bridge widths, paths across the diagonals, gaps and altar ramps vary. For example, Jungle has two diagonal causeways and Oasis has four. The same layout drives the rendered terrain, collision, bot paths and minimap.
 
 ## Graphics and performance
 
@@ -12,7 +17,7 @@ Touch devices, computers with eight or fewer logical cores, and those reporting 
 [See the Blender workflow, measurements and test instructions](docs/rendering.md).
 
 ## How a match works
-- **2 rounds, sides swap.** Team Obsidian steals first, then Team Jade. Bots fill every empty seat.
+- **2 rounds, sides swap.** Team Obsidian steals first, then Team Jade. Bots fill every empty seat. The Nest holds one egg per Stealer, so a 2v2 round has two eggs.
 - **Phase 1 · Heist (2:30).** Stealers spawn at a vault they pick, lift eggs from the Nest altar (hold **F**, 1.2 s)
   and carry them into any vault circle. Protectors tag Stealers to bust them (5 s respawn, the egg flies home).
   Lifting an egg sounds the **Nest Alarm** and outlines the carrier for 3 s. Overtime runs while an egg is carried (max 15 s).
@@ -39,7 +44,7 @@ Mobile: left stick, drag the right side to look, on-screen Fire / Jump / Dash / 
 npm install
 npm run dev
 ```
-Open http://localhost:5173 and press **Quick Play** (you + 7 bots), or **Create Room** and share the code.
+Open http://localhost:5173 and press **Quick Play** for a bot match, or **Create Room** and share the code.
 
 ### Tests
 ```bash
@@ -48,7 +53,7 @@ npm test
 Covers the movement numbers from the spec (jump apex, distances, coyote, buffer, dash, mantle, stamina, slopes),
 status-effect rules, a full bot match (2 rounds, side swap, scoring), client prediction at 150 ms RTT, room timeouts, the Blender export, animation poses and adaptive resolution.
 
-Run `npm run build` and `npm run test:render` for the Chromium gameplay checks and eight-player benchmark. See [browser setup](docs/rendering.md#reproduce).
+Run `npm run test:rooms` to join 1v1 and 2v2 matches from separate Chromium tabs over the local BroadcastChannel transport. Run `npm run build` and `npm run test:render` for the Chromium gameplay checks and eight-player benchmark. See [browser setup](docs/rendering.md#reproduce).
 
 ### Test and debug flags
 | URL flag | Effect |
@@ -69,7 +74,7 @@ Vercel: push the repo and import it (Vite is auto-detected), or `npx vercel --pr
 | Path | What |
 |---|---|
 | `src/shared/game.config.ts` | **Every gameplay number** (05-tech §6) plus bot and graphics presets. |
-| `src/shared/arena.js` | Caldera Nest layout: one description for collision, navigation and visuals. |
+| `src/shared/arenas.js`, `arena.js` | Arena definitions and layout generator for collision, navigation and visuals. |
 | `src/shared/collision.js`, `movement.js` | Kinematic capsule controller (04): coyote, buffer, variable jump, apex hang, dash, mantle, knockback. |
 | `src/shared/match.js` | Authoritative match: phases, eggs, weapons, status effects, zones, extraction, hazards, scoring. |
 | `src/shared/bots.js` | Nav-graph bots with jump links; same input commands as players. |
@@ -82,7 +87,7 @@ Vercel: push the repo and import it (Vite is auto-detected), or `npx vercel --pr
 
 ## Screenshots
 
-[Desktop Heist](docs/screenshots/caldera-heist.jpg) · [Mobile Heist](docs/screenshots/caldera-mobile.jpg) · [Eruption](docs/screenshots/caldera-eruption.jpg) · [Portrait menu](docs/screenshots/caldera-portrait.jpg)
+[Jungle menu](docs/screenshots/jungle-menu.jpg) · [Caldera Heist](docs/screenshots/caldera-heist.jpg) · [Mobile Heist](docs/screenshots/caldera-mobile.jpg) · [Eruption](docs/screenshots/caldera-eruption.jpg) · [Portrait menu](docs/screenshots/caldera-portrait.jpg)
 
 The numbered images below are from the previous art pass.
 `docs/screenshots/`: main menu, lobby, Phase 1 at the Nest, Gust/Smoke/Glue, the Eruption (wide + Hunters),
@@ -91,8 +96,8 @@ They were captured in a headless software renderer, so they show the High preset
 
 ## Known issues and limits
 - **Hardware coverage.** Geometry budgets and browser flows are checked in software-rendered Chromium. Real device frame times, battery use and thermal throttling still need hardware testing.
-- **Character rendering.** Characters are realistically proportioned skinned humans with painted skin, eyes, hair and cloth. Animation is still procedural (no motion capture), faces do not animate, and hair and cloth are not simulated beyond the cape swing. Foot placement on slopes has no terrain IK.
-- **Assets.** The game downloads about 3.5 MiB before the first match: props (0.5 MiB), characters (2.5 MiB) and two character textures (0.4 MiB). Phones and low-memory devices get the textures at half size. A failed asset request displays a loading error.
+- **Character rendering.** Characters are realistically proportioned skinned humans with painted skin, eyes, hair and cloth. Animation is still procedural (no motion capture), faces do not animate, and hair and cloth are not simulated beyond the cape swing. Nearby characters sample the ground to adjust their feet on stairs and slopes. Large drops and distant characters use the base pose.
+- **Assets.** The game downloads about 4 MiB of art before the first match, including 0.6 MiB for the scenery library. Phones and low-memory devices get the textures at half size. A failed asset request displays a loading error.
 - **Network testing.** The suite simulates 150 ms round-trip latency and online timeouts. Cross-device WebRTC remains unverified in this build.
 - **Bots:** Easy and Normal bots use bridges only. Hard bots also use the stepping stones and sometimes fall in.
 - **Host tab:** online rooms time out inactive connections after 6.4 s. Local Quick Play survives a stalled renderer, although the simulation can keep ticking.

@@ -5,12 +5,18 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 const url = new URL('../../assets/caldera.glb', import.meta.url);
 
 const models = new Map();
+const groveUrl = new URL('../../assets/grove.glb', import.meta.url);
+export async function parseGrove(buffer) {
+  const { scene } = await new GLTFLoader().parseAsync(buffer, '');
+  scene.traverse((o) => { if (o.isMesh) models.set(o.name, o.geometry); });
+}
 export async function loadCollection() {
   // Phones and low-memory laptops take the character atlas at half resolution.
   const small = matchMedia('(pointer: coarse)').matches || navigator.deviceMemory <= 4;
-  const [response] = await Promise.all([fetch(url), loadPeople(small ? 1024 : 0)]);
+  const [response, grove] = await Promise.all([fetch(url), fetch(groveUrl), loadPeople(small ? 1024 : 0)]);
   if (!response.ok) throw new Error('Caldera collection HTTP ' + response.status);
-  await parseCollection(await response.arrayBuffer());
+  if (!grove.ok) throw new Error('Grove collection HTTP ' + grove.status);
+  await Promise.all([response.arrayBuffer().then(parseCollection), grove.arrayBuffer().then(parseGrove)]);
 }
 
 export async function parseCollection(buffer) {
@@ -84,6 +90,7 @@ finish.onBeforeCompile = (shader) => {
 
 export function prop(name) {
   const mesh = new THREE.Mesh(model(name), finish);
+  mesh.userData.sharedAsset = true;
   mesh.name = name;
   mesh.receiveShadow = true;
   return mesh;
@@ -99,6 +106,7 @@ export function instances(parent, name, transforms) {
     transform.updateMatrix();
     batch.setMatrixAt(i, transform.matrix);
   });
+  batch.userData.sharedAsset = true;
   batch.name = name;
   batch.receiveShadow = true;
   parent.add(batch);
@@ -125,8 +133,11 @@ export function instanceCuller(batches) {
     vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(vp);
     for (const { mesh, bounds, matrices, order } of groups) {
+      if (!mesh.visible) continue;
       let n = 0;
       for (let i = 0; i < matrices.length; i++) {
+        if (mesh.userData.range && !camera.isOrthographicCamera &&
+          bounds[i].center.distanceToSquared(camera.position) > mesh.userData.range ** 2) continue;
         if (!(shadows && mesh.castShadow) && !frustum.intersectsSphere(bounds[i])) continue;
         if (order[n] !== i) {
           order[n] = i;
@@ -137,5 +148,6 @@ export function instanceCuller(batches) {
       }
       mesh.count = n;
     }
+    return frustum;
   };
 }

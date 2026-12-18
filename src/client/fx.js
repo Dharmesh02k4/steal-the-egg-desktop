@@ -212,8 +212,12 @@ export function updateFx(F, M, dt, opts) {
   F.add.mat.uniforms.uScale.value = F.smoke.mat.uniforms.uScale.value = opts.canvas.height * .62;
   F.add.update(dt); F.smoke.update(dt);
   if (!M) M = NEST_VIEW; // menus and lobby: eggs rest on the altar
-  const A = arena();
+  const A = opts.layout;
   // Eggs.
+  for (let i = M.eggs.length; i < F.eggs.length; i++) {
+    F.eggs[i].mesh.visible = false;
+    F.eggs[i].light.intensity = 0;
+  }
   M.eggs.forEach((e, i) => {
     const E = F.eggs[i], m = E.mesh;
     const displayEgg = opts.menu && i === 0;

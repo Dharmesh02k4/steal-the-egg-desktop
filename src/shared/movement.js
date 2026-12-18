@@ -6,7 +6,13 @@ import { BTN } from './protocol.js';
 import { sin, cos, hypot, atan2, min, max, abs, sqrt, wrap, DEG, clamp } from './math.js';
 
 const M = CONFIG.move;
-const DASH_SPEED = M.dashDist / M.dashTime;
+// Integrate a smooth push-off and deceleration over each tick. The curve
+// starts and finishes at running speed and preserves the five-metre distance.
+function dashSpeed(remaining, exit, dt) {
+  const a = 1 - remaining / M.dashTime, b = min(1, a + dt / M.dashTime);
+  const easing = (t) => t * t * (3 - 2 * t);
+  return exit + (M.dashDist - exit * M.dashTime) * (easing(b) - easing(a)) / dt;
+}
 const AIR_STEP = 0.15;
 
 export function newMover(x = 0, y = 0, z = 0, facing = 0) {
@@ -118,7 +124,7 @@ export function stepMovement(m, cmd, mods, world, dt = DT) {
   let vy0 = m.vy;
   if (m.dashT > 0) {
     // Last partial tick blends into the exit speed so the dash covers exactly dashDist.
-    const frac = min(dt, m.dashT) / dt, exit = M.sprint * mods.speedMul, s = DASH_SPEED * frac + exit * (1 - frac);
+    const s = dashSpeed(m.dashT, M.sprint * mods.speedMul, dt);
     m.vx = m.dashX * s; m.vz = m.dashZ * s; m.vy = vy0 = 0;
     m.dashT = max(0, m.dashT - dt);
   } else {
@@ -131,6 +137,12 @@ export function stepMovement(m, cmd, mods, world, dt = DT) {
       if (sp > tl && (m.vx * wx + m.vz * wz) > 0) { const k = sp / tl; tx *= k; tz *= k; }
     }
     let rate = (wl > 0.01 ? M.accel : M.decel) * (grounded ? 1 : m.knocked ? M.knockAirControl : M.airControl);
+    // Plant the lead foot to brake on reversals. Cargo slows the push-off
+    // without changing the jump envelope or taking away air steering.
+    if (grounded && control && wl > .01) {
+      const along = (m.vx * wx + m.vz * wz) / wl;
+      rate *= along < 0 ? 1 + .4 * min(1, -along / M.walk) : sqrt(mods.speedMul);
+    }
     if (!mods.canMove && grounded) rate = 1e9; // stuck: feet glued
     const dvx = tx - m.vx, dvz = tz - m.vz, dl = hypot(dvx, dvz), step = rate * dt;
     if (dl <= step) { m.vx = tx; m.vz = tz; } else { m.vx += (dvx / dl) * step; m.vz += (dvz / dl) * step; }
@@ -171,6 +183,7 @@ export function stepMovement(m, cmd, mods, world, dt = DT) {
 
   // Midpoint vertical integration keeps the jump apex at exactly jumpHeight.
   const blocked = integrate(m, mods, world, dt, (vy0 + m.vy) / 2);
+  if (blocked && m.dashT > 0 && hypot(m.vx, m.vz) < M.walk) m.dashT = 0;
 
   // ---- Mantle: airborne, pushing forward into a 0.6–1.3 m ledge ----
   if (blocked && !m.grounded && m.dashT <= 0 && mods.canMantle && control && m.stagger <= 0 && m.vy > M.mantleMinVy && wl > 0.3 && m.slam === 0) {

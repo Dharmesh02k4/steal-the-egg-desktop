@@ -385,7 +385,7 @@ kbd { font-family: var(--hud); font-size: 0.78em; padding: 1px 6px; border-radiu
   .menuCol .tagline, .menuCol .btn small { display: none; }
 }
 
-.tb.matchMenu { top: max(10px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); width: 42px; height: 42px; font-size: 18px; }
+.tb.matchMenu { display: grid; place-items: center; top: max(10px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); width: 42px; height: 42px; font-size: 18px; }
 @media (pointer: coarse) and (orientation: portrait) {
   .tb.menuBtn { top: 60px; }
 }
@@ -393,4 +393,39 @@ kbd { font-family: var(--hud); font-size: 0.78em; padding: 1px 6px; border-radiu
   #announce b { font-size: clamp(21px, 3vw, 30px); }
   #announce small { font-size: 13px; }
   #killfeed { max-width: 29vw; }
+}
+
+/* Arena and team controls are shared by Quick Play and the room host. */
+.matchOptions { display: flex; align-items: stretch; gap: 8px; color: var(--ink); font: 600 17px var(--hud); }
+.matchOptions .arenaPicker, .teamSize { display: flex; align-items: center; background: #10181ee3; border: 1px solid #e5ce9740; border-radius: 11px; }
+.matchOptions .arenaPicker { flex: 1; min-width: 0; position: relative; font: inherit; letter-spacing: normal; color: var(--gold2); }
+.arenaPicker svg { position: absolute; left: 12px; pointer-events: none; }
+.matchOptions select { width: 100%; min-width: 0; border: 0; padding: 11px 3px 11px 39px; color: var(--ink); font: inherit; background: transparent; cursor: pointer; }
+select option { background: #151b20; color: var(--ink); }
+.matchOptions select:focus-visible { outline: 2px solid var(--gold); }
+.teamSize { padding: 3px; }
+.teamSize button { border: 0; background: transparent; border-radius: 8px; min-height: 38px; width: 44px; color: #d3cec3; }
+.teamSize button:hover { background: #ffffff20; }
+.teamSize button:disabled { opacity: .35; cursor: default; }
+.teamSize button[aria-pressed=true] { background: #f3c36b; color: #241502; }
+.menuCol .tagline { margin-bottom: 3px; }
+.lobbyScreen { overflow-y: auto; touch-action: pan-y; pointer-events: auto; }
+.lobbyTop, .lobbyBar { flex-shrink: 0; flex-wrap: wrap; }
+.lobbyBar .matchOptions { width: min(100%, 400px); }
+@media (max-width: 960px), (max-height: 610px) {
+  .matchOptions { font-size: 15px; gap: 5px; }
+  .matchOptions select { padding: 9px 0 9px 8px; }
+  .arenaPicker svg { display: none; }
+  .teamSize button { width: clamp(33px, 9.8vw, 38px); min-height: 34px; padding: 0; }
+  .lobbyScreen { padding: 8px; gap: 10px; }
+  .lobbyTop, .lobbyBar { gap: 8px; padding: 9px; }
+  .teamHead { font-size: 17px; }
+  .slot { min-height: 41px; padding: 4px 8px; gap: 5px; }
+  .teamCol { gap: 4px; }
+  .lobbyScreen .btn { padding: 8px 12px; font-size: 16px; }
+  .roomCode { font-size: 24px; }
+  .copied:empty { display: none; }
+}
+@media (max-height: 430px), (orientation: portrait) {
+  .menuCol .tagline { display: none; }
 }

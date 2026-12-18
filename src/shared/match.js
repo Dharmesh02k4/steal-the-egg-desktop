@@ -1,4 +1,4 @@
-// Authoritative match simulation: 4v4 Heist → Eruption → Escape (one round).
+// Authoritative match simulation: Heist → Eruption → Escape (one round).
 // Runs at 60 Hz in the host's room worker. Pure data in, pure data out.
 import { CONFIG, DT, RISE_G, FALL_G } from './game.config.ts';
 import { arena } from './arena.js';
@@ -9,14 +9,19 @@ import { hypot, sin, cos, atan2, min, max, abs, sqrt, clamp, wrap, aimDir, DEG, 
 import { thinkBot } from './bots.js';
 
 const C = CONFIG;
-let WORLD = null;
-export const world = () => (WORLD ??= buildWorld(arena()));
+const worlds = new WeakMap();
+export function world(id) {
+  const layout = arena(id);
+  if (!worlds.has(layout)) worlds.set(layout, buildWorld(layout));
+  return worlds.get(layout);
+}
 
 const HIST = 16; // rewind buffer (ticks)
 
-export function createMatch({ seats, round = 0, stealerTeam = 'A', score = { A: 0, B: 0 }, suddenDeath = false, seed = 1, difficulty = 1 }) {
-  const A = arena();
+export function createMatch({ seats, arenaId, round = 0, stealerTeam = 'A', score = { A: 0, B: 0 }, suddenDeath = false, seed = 1, difficulty = 1 }) {
+  const A = arena(arenaId);
   const M = {
+    layout: A,
     phase: PHASE.PRE, t: 0, tick: 0, round, stealerTeam, score: { ...score }, suddenDeath, difficulty,
     heistLen: suddenDeath ? C.match.suddenDeathHeistSec : C.match.heistSec,
     overtime: 0, players: [], eggs: [], proj: [], clouds: [], puddles: [], zones: [], extraction: null,
@@ -38,7 +43,7 @@ export function createMatch({ seats, round = 0, stealerTeam = 'A', score = { A: 
     };
     M.players.push(p);
   }
-  A.eggSpots.forEach((e, i) => M.eggs.push({ id: i, state: EGG.NEST, x: e.x, y: e.y, z: e.z, vx: 0, vy: 0, vz: 0, carrier: -1, vault: -1, t: 0, fx: 0, fy: 0, fz: 0, thrower: -1, prog: 0 }));
+  A.eggSpots.slice(0, stealers(M).length).forEach((e, i) => M.eggs.push({ id: i, state: EGG.NEST, x: e.x, y: e.y, z: e.z, vx: 0, vy: 0, vz: 0, carrier: -1, vault: -1, t: 0, fx: 0, fy: 0, fz: 0, thrower: -1, prog: 0 }));
   for (const p of M.players) spawn(M, p);
   return M;
 }
@@ -50,7 +55,7 @@ export const isEnemy = (a, b) => a.team !== b.team;
 export const phaseLength = (M) => [C.match.preRoundSec, M.heistLen, C.match.overtimeMaxSec, C.match.eruptionSec, C.match.escapeSec, 1e9][M.phase];
 
 function spawn(M, p) {
-  const A = arena();
+  const A = M.layout;
   let s;
   if (p.role === ROLE.STEALER) {
     const v = A.vaults[p.vault];
@@ -103,7 +108,7 @@ export function stepMatch(M, cmds) {
   M.tick++;
   TICK_REF = M.tick;
   M.t = M.hold != null ? M.hold : M.t + DT;
-  const W = world();
+  const W = world(M.layout.spec.id);
   const len = phaseLength(M);
   // Bots think with the same inputs as people.
   for (const p of M.players) {
@@ -148,7 +153,7 @@ function endHeist(M) {
 }
 
 function beginEruption(M) {
-  const A = arena();
+  const A = M.layout;
   ev(M, 'eruption');
   M.proj.length = 0; M.clouds.length = 0; M.puddles.length = 0;
   // Protectors transform into Hunters at the Nest.
@@ -606,7 +611,7 @@ function tossEgg(M, p) {
   ev(M, 'toss', e.id, p.seat);
 }
 function flyBack(M, e, instant = false) {
-  const spot = arena().eggSpots[e.id];
+  const spot = M.layout.eggSpots[e.id];
   e.carrier = -1;
   if (instant || M.phase === PHASE.ESCAPE) { Object.assign(e, { state: EGG.NEST, x: spot.x, y: spot.y, z: spot.z }); return; }
   Object.assign(e, { state: EGG.FLYBACK, t: 0, fx: e.x, fy: e.y, fz: e.z });
@@ -614,7 +619,7 @@ function flyBack(M, e, instant = false) {
 }
 
 function stepEggs(M, W) {
-  const P1 = M.phase === PHASE.HEIST || M.phase === PHASE.OVERTIME, A = arena();
+  const P1 = M.phase === PHASE.HEIST || M.phase === PHASE.OVERTIME, A = M.layout;
   for (const e of M.eggs) {
     if (e.state === EGG.CARRIED) {
       const p = M.players.find((q) => q.seat === e.carrier);
@@ -636,10 +641,21 @@ function stepEggs(M, W) {
       }
     } else if (e.state === EGG.TOSSED) {
       e.t += DT;
+      const dy = (e.vy - 6 * DT) * DT;
       e.vy -= 12 * DT;
-      const nx = e.x + e.vx * DT, ny = e.y + e.vy * DT, nz = e.z + e.vz * DT;
-      const hit = raycast(W, e.x, e.y, e.z, nx - e.x, ny - e.y, nz - e.z, 1);
-      if (hit && hit.ny < 0.5) { e.vx *= -0.3; e.vz *= -0.3; } else { e.x = nx; e.y = ny; e.z = nz; }
+      const hit = raycast(W, e.x, e.y, e.z, e.vx * DT, dy, e.vz * DT, 1);
+      const travel = hit ? max(0, hit.t - .001) : 1;
+      e.x += e.vx * DT * travel;
+      e.y += dy * travel;
+      e.z += e.vz * DT * travel;
+      if (hit && hit.ny < .5) {
+        // Glancing impacts retain tangential momentum. Only the velocity
+        // along the surface normal rebounds, with 30% restitution.
+        const normal = e.vx * hit.nx + e.vy * hit.ny + e.vz * hit.nz;
+        e.vx -= 1.3 * normal * hit.nx;
+        e.vy -= 1.3 * normal * hit.ny;
+        e.vz -= 1.3 * normal * hit.nz;
+      }
       const g = groundHeight(W, e.x, e.z, e.y + 0.05);
       if (e.vy <= 0 && e.y <= g + 0.3) { e.y = g + 0.3; e.state = EGG.DROPPED; e.t = 0; e.prog = 0; ev(M, 'eggLand', e.id); }
       if (e.y < M.lava - 0.5) {
@@ -836,7 +852,7 @@ export function debugOp(M, seat, o) {
   if (o.op === 'phase') {
     if (o.ph === PHASE.ERUPTION || o.ph === PHASE.ESCAPE) {
       M.eggs.forEach((e, i) => { if (i < (o.eggs ?? 3)) { e.state = EGG.VAULT; e.vault = i % 4; } });
-      M.stolen = o.eggs ?? 3;
+      M.stolen = M.eggs.filter((e) => e.state === EGG.VAULT).length;
       setPhase(M, PHASE.ERUPTION);
       if (o.ph === PHASE.ESCAPE) setPhase(M, PHASE.ESCAPE);
     } else setPhase(M, o.ph);

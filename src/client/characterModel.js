@@ -1,5 +1,6 @@
 // Realistic people: MakeHuman-derived bodies, clothing and hair share one skinned draw per character.
 import { figure, hasFigure, peopleSkeleton, peopleMaps } from './collection.js';
+import { groundSolid, topAt } from '../shared/collision.js';
 import * as THREE from 'three';
 
 const T = THREE, V = T.Vector3, C = T.Color, PI = Math.PI, TAU = PI * 2;
@@ -98,7 +99,7 @@ float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f);
   #ifdef USE_NORMALMAP
     eggDetail = texture2D(normalMap, vNormalMapUv).xyz;
     // Inside the strand tile the mask is opacity: frayed hair tips instead of a hard rim.
-    if (vNormalMapUv.x > .5 && vNormalMapUv.x < .75 && vNormalMapUv.y > .75 && eggDetail.z < .5) discard;
+    if (vNormalMapUv.x > .5 && vNormalMapUv.x < .75 && vNormalMapUv.y > .97 && eggDetail.z < .45) discard;
   #endif
   vec3 eggNormal = vec3(eggDetail.xy * 2. - 1., 0.);
   eggNormal.z = sqrt(max(.05, 1. - dot(eggNormal.xy, eggNormal.xy)));`)
@@ -163,6 +164,7 @@ export function buildCharacter(look, team, role, high = true) {
   skinned.bind(new T.Skeleton(sk.bones));
   skinned.castShadow = true; skinned.receiveShadow = true;
   const rig = {
+    strideX: 0, strideZ: 1, drive: 0,
     mesh: skinned, rootBone: b.root, triangles: geo.index.count / 3, material: mat, dim: sk.dim,
     base: b.base, body: b.body, chest: b.chest, neck: b.neck, head: b.head, eyes: [], scarf: b.cloth,
     arms: [{ u: b.uR, l: b.lR, palm: b.palmR, s: -1 }, { u: b.uL, l: b.lL, palm: b.palmL, s: 1 }],
@@ -220,6 +222,12 @@ export function pose(r, s, t, dt) {
   let hip = D.hip - K * (.012 + .03 * A + limp * .05 * Math.max(0, Math.sin(phase)) * A + .035 * fast * A + .024 * cos(phase * 2 - 1.6) * A + .269 * B + .16 * land + .07 * air + .118 * dash - .003 * breathe - .042 * win * sin(t * 9) + .06 * r.stuck + .05 * lose);
   hip = mix(hip, .19, crawl);
   base.position.y = hip; base.position.x = .015 * sin(phase) * A;
+  // Project movement onto the moving pelvis. Walking backwards and
+  // strafing while aiming must not keep playing a forward run cycle.
+  const length = max(.01, hypot(s.forward ?? speed, s.lateral || 0));
+  r.strideX = damp(r.strideX, (s.lateral || 0) / length, 19, dt);
+  r.strideZ = damp(r.strideZ, (s.forward ?? speed) / length, 19, dt);
+  r.drive = damp(r.drive, clamp((s.accel || 0) / 60, -1, 1), 13, dt);
   const turnBank = clamp((s.turnRate || 0) * speed * .02, -.16, .16);
   r.bank = damp(r.bank, turnBank, 12, dt);
   // Delayed cloth response over the back. The clasp stays attached while
@@ -231,9 +239,9 @@ export function pose(r, s, t, dt) {
   body.rotation.order = chest.rotation.order = 'YXZ';
   const twist = (s.aimYaw || 0) * .5 * r.aim + stuckWiggle * .3 + swing * (act === 1 ? .55 : .4);
   // The spine shares each lean and twist between the lumbar and chest joints.
-  const bx = mix(.01 + r.lean * .2 + B * .95 + (.19 - .31 * fall) * air + .21 * land + .16 * dash + .005 * breathe + .18 * lose - .22 * transform + .12 * r.blind - r.kick * .05, 1.42, crawl);
+  const bx = mix(.01 + .12 * r.drive + r.lean * .2 * r.strideZ + B * .95 + (.19 - .31 * fall) * air + .21 * land + .16 * dash + .005 * breathe + .18 * lose - .22 * transform + .12 * r.blind - r.kick * .05, 1.42, crawl);
   const by = -.17 * turn - .13 * B + twist + (s.menu ? -.1 : 0);
-  const bz = -.036 * breathe * (1 - A) * .28 + .02 * turn - r.bank + (s.menu ? .03 : 0) + .05 * stuckWiggle;
+  const bz = -.036 * breathe * (1 - A) * .28 + .02 * turn - r.bank - .12 * r.strideX * A + (s.menu ? .03 : 0) + .05 * stuckWiggle;
   body.rotation.set(bx * .55, by * .4, bz * .5);
   chest.rotation.set(bx * .45, by * .6, bz * .5);
   const look = clamp((s.aimYaw || 0) - twist, -1, 1);
@@ -250,18 +258,40 @@ export function pose(r, s, t, dt) {
     // Legs: v1 two-bone gait (planted feet, stride from speed).
     const cycle = (r.phase + i * .5) % 1, contact = mix(.41, .265, fast), sw = clamp((cycle - contact) / (1 - contact)), lift = sin(sw * PI);
     const forward = cycle < contact ? 1 - 2 * cycle / contact : -cos(sw * PI);
-    let dz = forward * A * stride * contact * .5 * (limp && i === 0 ? .55 : 1) + (1 - A) * (side * (s.menu ? .08 : .03)) - .033 * B;
+    const reach = forward * A * stride * contact * .5 * (limp && i === 0 ? .55 : 1);
+    // Shorter crossing step prevents the feet passing through one another.
+    const dx = side * clamp(side * reach * r.strideX, -.075, .34);
+    let dz = reach * r.strideZ + (1 - A) * (side * (s.menu ? .08 : .03)) - .033 * B;
     let rise = K * A * (.09 + .15 * fast) * lift * (1 + .36 * cos(PI * sw));
     dz = mix(dz, side * mix(.31, .145, fall) * K, air);
     rise = mix(rise, K * (side > 0 ? mix(.29, .053, fall) : mix(.096, .16, fall)), air);
     dz = mix(dz, side * .343 * K, dash);
     rise = mix(rise, K * (side > 0 ? .215 : .02), dash);
     if (r.stuck > .01) { dz = mix(dz, side * .12, r.stuck); rise = mix(rise, max(0, sin(t * 9.5 + i * PI)) * .05, r.stuck); }
+    // Sample each sole independently. Respect the visible stair tread
+    // while physics continues to use a continuous ramp for smooth travel.
+    const leg = legs[i];
+    let offset = 0;
+    if (s.terrain) {
+      const yaw = r.mesh.rotation.y, p = r.mesh.position, x = side * .115 + dx;
+      const px = p.x + x*cos(yaw) + dz*sin(yaw), pz = p.z + dz*cos(yaw) - x*sin(yaw);
+      const floor = groundSolid(s.terrain, px, pz, p.y + .32);
+      if (floor) {
+        let y = topAt(floor, px, pz);
+        if (floor.t === 'ramp') {
+          const step = (floor.y1 - floor.y0) / Math.max(3, Math.round(Math.abs(floor.y1 - floor.y0) / .17));
+          y = floor.y0 + (Math.floor((y - floor.y0) / step) + .5) * step;
+        }
+        if (Math.abs(y - p.y) <= .32) offset = y - p.y;
+      }
+    }
+    leg.offset = damp(leg.offset || 0, offset, 28, dt);
+    rise += leg.offset * (1 - lift * .55) * (1 - air);
     const L1 = D.thigh, L2 = D.shin;
     const down = max(.14 * K, hip - D.ankle - rise), ext = clamp(hypot(dz, down), .14 * K, L1 + L2 - .0005);
     let kneeAngle = PI - Math.acos(clamp((L1 ** 2 + L2 ** 2 - ext ** 2) / (2 * L1 * L2), -1, 1));
     let top = -atan2(dz, down) - atan2(L2 * sin(kneeAngle), L1 + L2 * cos(kneeAngle));
-    let spread = side * (.05 + .035 * (s.menu ? 1 : 0) + .135 * B + .038 * air + .1 * r.stuck) * (1 - .5 * A);
+    let spread = atan2(dx, down) + side * (.05 + .035 * (s.menu ? 1 : 0) + .135 * B + .038 * air + .1 * r.stuck) * (1 - .5 * A);
     if (crawl > .01) {
       const kick = sin(phase + i * PI) * .25 * clamp(s.crawlSpeed || 0);
       top = mix(top, -1.35 + kick, crawl); kneeAngle = mix(kneeAngle, .35 + max(0, kick), crawl); spread = mix(spread, side * .12, crawl);
@@ -270,7 +300,7 @@ export function pose(r, s, t, dt) {
     foot.rotation.order = 'XZY'; foot.rotation.set(-top - kneeAngle + .65 * lift * A * (1 - sw) + air * .35, side * (.14 - .1 * A), -spread);
 
     // Arms: swing, then layered actions. i = 0 right (gun hand), i = 1 left (egg arm).
-    const swingArm = (i ? 1 : -1) * turn;
+    const swingArm = (i ? 1 : -1) * turn * r.strideZ;
     let upper = .06 - swingArm * (.42 + .4 * fast) + .012 * breathe, elbow = -.2 - .5 * A - .45 * fast * A, roll = side * (.15 + .03 * A + .01 * breathe), yaw = 0, wrist = .04;
     let elbowSide = 0, wristSide = 0, tw = 0;
     if (s.menu && i) { upper = .39; elbow = -.96; roll = .25; wrist = .08; }

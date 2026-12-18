@@ -20,6 +20,14 @@ export function createInput(canvas, cam, opts) {
     if ([k.dash, k.dash2, 'Tab', 'Space'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     I.keys.add(e.code);
+    // Match the touch latch so taps shorter than one rendered frame survive.
+    if (e.code === k.jump) I.pressed |= BTN.JUMP;
+    if ([k.dash, k.dash2, 'ControlRight'].includes(e.code)) I.pressed |= BTN.DASH;
+    if (e.code === k.toss) I.pressed |= BTN.TOSS;
+    if (e.code === k.slam) I.pressed |= BTN.SLAM;
+    if (e.code === k.claw) I.pressed |= BTN.CLAW | BTN.NET;
+    if (e.code === k.ping) I.pressed |= BTN.PING;
+    if (e.code === k.reload) I.pressed |= BTN.RELOAD;
     if (e.code === k.w1) I.weapon = 0; if (e.code === k.w2) I.weapon = 1; if (e.code === k.w3) I.weapon = 2;
     if (e.code === k.swap) cam.side *= -1;
     opts.onKey?.(e.code, true);
@@ -38,8 +46,9 @@ export function createInput(canvas, cam, opts) {
   on(window, 'blur', I.reset);
   on(canvas, 'mousedown', (e) => {
     if (!I.enabled || I.touch) return;
-    if (!I.locked) { canvas.requestPointerLock?.(); return; }
+    if (!I.locked) { canvas.requestPointerLock?.()?.catch(() => {}); return; }
     I.mouse |= 1 << e.button;
+    if (e.button === 0) I.pressed |= BTN.FIRE;
   });
   on(window, 'mouseup', (e) => { I.mouse &= ~(1 << e.button); });
   on(canvas, 'contextmenu', (e) => e.preventDefault());
@@ -76,7 +85,8 @@ export function createInput(canvas, cam, opts) {
     for (const t of e.changedTouches) {
       if (t.identifier === I.joy.id) {
         const dx = t.clientX - I.joy.cx, dy = t.clientY - I.joy.cy, r = 56, l = Math.hypot(dx, dy) || 1, k = Math.min(1, l / r);
-        I.joy.x = (dx / l) * k; I.joy.y = (-dy / l) * k;
+        const strength = Math.max(0, (k - .09) / .91);
+        I.joy.x = (dx / l) * strength; I.joy.y = (-dy / l) * strength;
         const knob = stick()?.firstElementChild; if (knob) knob.style.transform = `translate(${I.joy.x * r}px, ${-I.joy.y * r}px)`;
       } else if (t.identifier === I.look.id) {
         cam.look((t.clientX - I.look.x) * 1.6, (t.clientY - I.look.y) * 1.6, opts.sens(), opts.invert());

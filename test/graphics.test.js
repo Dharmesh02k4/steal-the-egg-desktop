@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { parseCollection, parsePeople, figure, hasFigure, peopleSkeleton, model, instances, instanceCuller } from '../src/client/collection.js';
+import { parseCollection, parsePeople, parseGrove, figure, hasFigure, peopleSkeleton, model, instances, instanceCuller } from '../src/client/collection.js';
 import { buildCharacter, disposeRig, pose, landed } from '../src/client/characterModel.js';
 import { createCloudLayer } from '../src/client/clouds.js';
 import { createCameraRig } from '../src/client/camera.js';
@@ -176,4 +176,38 @@ test('remote playback advances smoothly between packets and rebases after stalls
   assert.equal(playbackTick(96, .1, 90, .2), 96);
   const late = playbackTick(90, 1 / 60, 88, .01);
   assert.ok(late > 90.9 && late < 91);
+});
+
+test('every Blender grove asset ships with a cheaper, painted mobile mesh', async () => {
+  const grove = await readFile(new URL('../assets/grove.glb', import.meta.url));
+  await parseGrove(grove.buffer.slice(grove.byteOffset, grove.byteOffset + grove.byteLength));
+  for (const name of ['palm', 'rosette', 'fir', 'cactus', 'hardwood', 'crystal', 'grass']) {
+    const full = model(name), low = model(name + 'Low');
+    assert.ok(low.index.count < full.index.count, name);
+    const variants = [full, low];
+    if (name !== 'grass' && name !== 'rosette') {
+      const far = model(name + 'Far');
+      assert.ok(far.index.count < low.index.count, name + ' distant silhouette');
+      variants.push(far);
+    }
+    for (const geo of variants) {
+      assert.equal(geo.attributes.color.count, geo.attributes.position.count);
+      assert.ok(geo.attributes.position.array.every(Number.isFinite));
+    }
+  }
+});
+
+test('the gait follows local velocity and the planted feet adapt to a step', () => {
+  const rig = buildCharacter({}, 'A', 0, false);
+  const terrain = buildWorld({ solids: [{ id: 0, t: 'cyl', r: .1, br: .1, x: .115, z: 0, top: .16 }] });
+  const state = { speed: 0, actAge: 0, terrain };
+  for (let i = 0; i < 30; i++) pose(rig, state, i / 60, 1 / 60);
+  assert.ok(rig.legs[1].offset > .15);
+  assert.equal(rig.legs[0].offset, 0);
+  assert.ok(rig.legs[1].knee.rotation.x > rig.legs[0].knee.rotation.x);
+  for (let i = 0; i < 30; i++) pose(rig, { speed: 4, lateral: 4, forward: 0, actAge: 0 }, i / 60, 1 / 60);
+  assert.ok(rig.strideX > .98 && Math.abs(rig.strideZ) < .02);
+  for (let i = 0; i < 30; i++) pose(rig, { speed: 4, forward: -4, actAge: 0 }, i / 60, 1 / 60);
+  assert.ok(rig.strideZ < -.98);
+  disposeRig(rig);
 });

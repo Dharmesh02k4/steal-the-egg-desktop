@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useStore, actions, store } from './store.js';
-import { CONFIG } from '../shared/game.config.ts';
+import { ARENAS, SIZES, arenaSpec } from '../shared/arenas.js';
 
 const TEAM_NAME = { A: 'Obsidian', B: 'Jade' };
 const P = {
@@ -18,15 +18,34 @@ export function Boot() {
   return (<div className="boot layer"><div className="bootInner"><div className="bootEgg" /><div className="bootTitle">STEAL THE EGG</div><div className="bootText">{loading}</div></div></div>);
 }
 
+function MatchOptions({ arenaId, teamSize, onChange, minimum = 1 }) {
+  return <div className="matchOptions">
+    <label className="arenaPicker">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+        <path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17" />
+      </svg>
+      <select aria-label="Arena" value={arenaId} onChange={(e) => onChange('arenaId', e.target.value)}>
+        {ARENAS.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+      </select>
+    </label>
+    <div role="group" aria-label="Team size" className="teamSize">
+      {SIZES.map((n) => <button key={n} disabled={n < minimum} aria-pressed={teamSize === n}
+        onClick={click(() => onChange('teamSize', n))}>{n}v{n}</button>)}
+    </div>
+  </div>;
+}
+
 export function MainMenu() {
+  const prefs = useStore((s) => s.prefs);
   const screen = useStore((s) => s.screen), error = useStore((s) => s.error);
   if (screen !== 'menu') return null;
   return (
     <div className="menuScreen layer">
       <div className="menuCol">
-        <div className="logo"><div className="logoSmall">The Caldera Heist</div><h1>Steal<span>the</span>Egg</h1><div className="logoRule" /></div>
-        <p className="tagline">4 v 4 · Raid the Nest, survive the Eruption, escape the caldera.</p>
-        <button className="btn primary big" onClick={click(() => actions.quickPlay())}><Icon n="play" />Quick Play<small>You + 7 bots</small></button>
+        <div className="logo"><div className="logoSmall">Caldera Heist</div><h1>Steal<span>the</span>Egg</h1><div className="logoRule" /></div>
+        <p className="tagline">Raid the Nest. Survive the eruption. Escape with the eggs.</p>
+        <MatchOptions {...prefs} onChange={actions.setPref} />
+        <button className="btn primary big" onClick={click(() => actions.quickPlay())}><Icon n="play" />Quick Play<small>You + {prefs.teamSize * 2 - 1} {prefs.teamSize === 1 ? 'bot' : 'bots'}</small></button>
         <button className="btn big" onClick={click(() => actions.openJoin(true))}><Icon n="users" />Create Room<small>Invite friends with a code</small></button>
         <button className="btn big" onClick={click(() => actions.openJoin(false))}><Icon n="key" />Join with Code</button>
         <div className="menuMinor">
@@ -36,7 +55,7 @@ export function MainMenu() {
         </div>
         {error && <div className="err" role="alert">{error}</div>}
       </div>
-      <div className="menuFoot">v2 · Caldera Nest</div>
+
     </div>
   );
 }
@@ -76,11 +95,11 @@ export function Lobby() {
   const copy = async (t, what) => { try { await navigator.clipboard.writeText(t); setCopied(what); setTimeout(() => setCopied(''), 1500); } catch { setCopied('Copy failed'); } };
   const team = (t) => {
     const rows = [...L.teams[t]];
-    while (rows.length < CONFIG.match.teamSize) rows.push(null);
+    while (rows.length < L.teamSize) rows.push(null);
     return (
       <div className={'teamCol team' + t}>
         <div className="teamHead"><span className="swatch" />{TEAM_NAME[t]}<small>{L.teams[t].filter((r) => !r.bot).length} players</small>
-          {me && me.team !== t && L.teams[t].filter((r) => !r.bot).length < 4 && <button className="mini" onClick={click(() => actions.team(t))}>Join team</button>}</div>
+          {me && me.team !== t && L.teams[t].filter((r) => !r.bot).length < L.teamSize && <button className="mini" onClick={click(() => actions.team(t))}>Join team</button>}</div>
         {rows.map((r, i) => (
           <div key={i} className={'slot' + (r ? '' : ' open') + (r && r.slot === net?.slot ? ' self' : '') + (r?.bot ? ' bot' : '')}>
             {r ? (<>
@@ -110,9 +129,11 @@ export function Lobby() {
       <div className="teams">{team('A')}<div className="vs">VS</div>{team('B')}</div>
       <div className="lobbyBar panel">
         {host ? (<>
+          <MatchOptions {...L} minimum={Math.max(...Object.values(L.teams).map((rows) => rows.filter((r) => !r.bot).length))}
+            onChange={(key, value) => actions.settings({ [key]: value })} />
           <label>Bots<select value={L.difficulty} onChange={(e) => actions.settings({ difficulty: +e.target.value })}><option value={0}>Easy</option><option value={1}>Normal</option><option value={2}>Hard</option></select></label>
           <label className="chk"><input type="checkbox" checked={L.suddenDeath} onChange={(e) => actions.settings({ suddenDeath: e.target.checked })} />Sudden death</label>
-        </>) : <span className="fine">Bots: {['Easy', 'Normal', 'Hard'][L.difficulty]} · Sudden death {L.suddenDeath ? 'on' : 'off'}</span>}
+        </>) : <span className="fine">{arenaSpec(L.arenaId).name} · {L.teamSize}v{L.teamSize} · Bots {['Easy', 'Normal', 'Hard'][L.difficulty]} · Sudden death {L.suddenDeath ? 'on' : 'off'}</span>}
         <span className="hint">{L.reason || (!allReady ? (host ? 'Waiting for everyone to get ready.' : 'Ready up so the host can start.') : 'Everyone is ready!')}</span>
         <div className="grow" />
         <button className="btn ghost" onClick={click(() => actions.leave())}>{host ? 'Close room' : 'Leave'}</button>
@@ -132,7 +153,7 @@ export function PreRound() {
       <div className={'roleBanner team' + pr.team}>
         <small>Round {pr.round + 1}{pr.suddenDeath ? ' · Sudden death' : ''}</small>
         <h2>{stealer ? 'Stealers' : 'Protectors'}</h2>
-        <p>{stealer ? 'Raid the Nest. Carry eggs to any vault. Glue, smoke and gust the guards.' : 'Guard the four eggs. Tag Stealers to bust them. Survive the Eruption as Hunters.'}</p>
+        <p>{stealer ? 'Raid the Nest. Carry eggs to any vault. Glue, smoke and gust the guards.' : 'Guard the Nest. Tag Stealers to bust them. Survive the Eruption as Hunters.'}</p>
         <div className="count">{Math.ceil(pr.left)}</div>
       </div>
       {stealer && (
@@ -159,7 +180,7 @@ export function RoundResults() {
   return (
     <div className="layer dim results"><div className="panel resultCard">
       <small>Round {r.round + 1}{r.suddenDeath ? ' · Sudden death' : ''} complete</small>
-      <h2 className={'team' + r.stealerTeam}>{TEAM_NAME[r.stealerTeam]} stole {r.stolen} / 4</h2>
+      <h2 className={'team' + r.stealerTeam}>{TEAM_NAME[r.stealerTeam]} stole {r.stolen} / {r.eggCount}</h2>
       <div className="stats3"><div><b>{r.stolen}</b><span>Stolen</span></div><div><b>{r.extracted}</b><span>Extracted</span></div><div><b>+{r.points}</b><span>Points</span></div></div>
       <p>{r.reason}</p>
       <div className="score"><span className="teamA">{TEAM_NAME.A} {r.score.A}</span><span>—</span><span className="teamB">{r.score.B} {TEAM_NAME.B}</span></div>

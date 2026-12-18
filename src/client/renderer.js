@@ -131,8 +131,19 @@ export function createRenderer(canvas) {
     }
     const effects = [];
     if (q.bloom && hdr) effects.push(R.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.0, luminanceSmoothing: 0.35, intensity: .5, radius: .62, levels: q.lod === 1 ? 4 : 6 }));
-    if (hdr) effects.push(new ToneMappingEffect({ mode: ToneMappingMode.AGX }));
-    effects.push(new LUT3DEffect(gradingLUT(), { blendFunction: BlendFunction.NORMAL }));
+    if (!q.lod && hdr) {
+      // Mobile film curve, fused with the HUD pass. Avoid logarithmic AgX
+      // and the 3D colour lookup on every fragment on the smallest GPUs.
+      effects.push(new Effect('MobileFilm', `
+        void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+          vec3 x = max(vec3(0.), inputColor.rgb - .004);
+          vec3 c = (x * (1.6*x + .55)) / (x * (1.6*x + 1.34) + .74);
+          outputColor = vec4(mix(c, vec3(dot(c, vec3(.213,.715,.072))), .09), inputColor.a);
+        }`, { blendFunction: BlendFunction.NORMAL }));
+    } else {
+      if (hdr) effects.push(new ToneMappingEffect({ mode: ToneMappingMode.AGX }));
+      effects.push(new LUT3DEffect(gradingLUT(), { blendFunction: BlendFunction.NORMAL }));
+    }
     effects.push(status);
     effects.push(new VignetteEffect({ darkness: 0.36, offset: 0.34 }));
     if (q.lod >= 2) { const n = new NoiseEffect({ premultiply: true }); n.blendMode.opacity.value = 0.022; effects.push(n); }
