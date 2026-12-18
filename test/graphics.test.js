@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { parseCollection, model, instances, instanceCuller } from '../src/client/collection.js';
+import { parseCollection, parsePeople, figure, hasFigure, peopleSkeleton, model, instances, instanceCuller } from '../src/client/collection.js';
 import { buildCharacter, disposeRig, pose, landed } from '../src/client/characterModel.js';
 import { createCloudLayer } from '../src/client/clouds.js';
 import { createCameraRig } from '../src/client/camera.js';
@@ -13,6 +13,28 @@ import { CONFIG } from '../src/shared/game.config.ts';
 
 const bytes = await readFile(new URL('../assets/caldera.glb', import.meta.url));
 await parseCollection(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+const people = await readFile(new URL('../assets/people.glb', import.meta.url));
+await parsePeople(people.buffer.slice(people.byteOffset, people.byteOffset + people.byteLength));
+
+test('people file holds every body, outfit, hair cut and accessory for both builds', () => {
+  const { bones, joints } = peopleSkeleton();
+  for (const g of 'mf') {
+    assert.equal(Object.keys(joints[g]).length, bones.length);
+    const names = [0, 1].flatMap((lod) => ['Head', 'Hands', 'Raider', 'Sentinel'].map((k) => g + k + lod).concat([0, 1, 2, 3].map((cut) => g + 'Hair' + cut + '_' + lod)));
+    for (const name of [...names, g + 'Glasses1', g + 'Glasses2']) {
+      assert.ok(hasFigure(name), name);
+      const geo = figure(name), a = geo.attributes;
+      assert.ok(geo.index.count > 0 && geo.index.count % 3 === 0, name);
+      for (const key of ['normal', 'uv', 'color', '_surface', 'skinIndex', 'skinWeight']) assert.equal(a[key]?.count, a.position.count, name + ' ' + key);
+      for (let i = 0; i < a.position.count; i += 7) {
+        const w = a.skinWeight.getX(i) + a.skinWeight.getY(i) + a.skinWeight.getZ(i) + a.skinWeight.getW(i);
+        assert.ok(Math.abs(w - 1) < .02, name + ' weight ' + w);
+      }
+    }
+    // The second level of detail is the one phones draw.
+    assert.ok(figure(g + 'Head1').index.count < figure(g + 'Head0').index.count / 2);
+  }
+});
 
 test('Blender collection has indexed geometry, vertex paint and finishes', () => {
   for (const name of [
