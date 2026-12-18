@@ -64,17 +64,17 @@ void main(){
   Object.assign(mat.uniforms, { tFlow: { value: flow }, uTime: worldUniforms.uTime, uLavaGlow: worldUniforms.uLavaGlow });
   const mesh = new THREE.Mesh(geo, mat);
   // Fill only the pixels left uncovered by opaque geometry.
-  mesh.renderOrder = 1;
+  mesh.renderOrder = 2;
   return mesh;
 }
 
-export const skyUniforms = { uTime: worldUniforms.uTime, uEruption: { value: 0 }, uSunDir: { value: SUN.clone() } };
+export const skyUniforms = { uDay: { value: 0 }, uHaze: { value: HAZE }, uZenith: { value: new THREE.Color() }, uTime: worldUniforms.uTime, uEruption: { value: 0 }, uSunDir: { value: SUN.clone() } };
 export function createSky(flow) {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { ...skyUniforms, tFlow: { value: flow }, uVolcano: { value: VOLCANO.clone().setY(VOLCANO.y + 72) } },
     vertexShader: `varying vec3 vRay; void main(){ vec4 wp = modelMatrix * vec4(position, 1.); vRay = wp.xyz - cameraPosition; vec4 p = projectionMatrix * viewMatrix * wp; gl_Position = p.xyww; }`,
     fragmentShader: `
-uniform float uTime, uEruption; uniform vec3 uSunDir, uVolcano; varying vec3 vRay;
+uniform float uDay, uTime, uEruption; uniform vec3 uHaze, uZenith, uSunDir, uVolcano; varying vec3 vRay;
 uniform sampler2D tFlow;
 void main(){
   vec3 d = normalize(vRay);
@@ -107,6 +107,10 @@ void main(){
   body *= .5 + 1.15 * (1. - mass);
   body = mix(body, body * vec3(.7, .56, .5) + vec3(.12, .035, .01) * (1. - h), E);
   body += vec3(1.5, .8, .4) * (silver + .2 * (1. - cloud)) * (.22 + s4 * s2) * (1. - .5 * E);
+  float daylight = uDay * (1. - .82 * E);
+  vec3 clearSky = mix(uHaze, uZenith, smoothstep(.02, .54, h));
+  col = mix(col, clearSky + vec3(1., .75, .4) * (.32 * az4 + 1.1 * s32), daylight);
+  body = mix(body, uHaze * (.94 + .73 * (1. - mass)) + vec3(1., .9, .67) * (silver + .26 * s4), daylight);
   col = mix(col, body, cloud);
   col += (1. - .82 * cloud) * (1. - .6 * E) * vec3(1., .62, .3) * (s128 * 1.5 + 5. * smoothstep(.9993, .99949, s));
   // Eruption column: placed at the crater's real distance so it stays
@@ -130,12 +134,12 @@ void main(){
 }`,
   });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(700, 32, 16), mat);
-  sky.frustumCulled = false; sky.renderOrder = 2;
+  sky.frustumCulled = false; sky.renderOrder = 3;
   return sky;
 }
 
 // Environment map rendered from the procedural sky (HDRI-style IBL matched to the dusk).
-export function skyEnvironment(renderer, flow) {
+export function skyEnvironment(renderer, flow, size = 256) {
   const pm = new THREE.PMREMGenerator(renderer);
   const scene = new THREE.Scene();
   const sky = createSky(flow); sky.scale.setScalar(0.1);
@@ -143,7 +147,7 @@ export function skyEnvironment(renderer, flow) {
   // Average radiance of the lake: mostly dark crust with glowing seams.
   const lava = new THREE.Mesh(new THREE.CircleGeometry(60, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.062, 0.02) }));
   lava.rotation.x = -Math.PI / 2; lava.position.y = -12; scene.add(lava);
-  const rt = pm.fromScene(scene, 0.02);
+  const rt = pm.fromScene(scene, .02, .1, 100, { size });
   pm.dispose(); sky.geometry.dispose(); sky.material.dispose(); lava.geometry.dispose(); lava.material.dispose();
   return rt;
 }

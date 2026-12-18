@@ -1,5 +1,6 @@
 // "Caldera Nest" (02-arena). One description drives collision, navigation and rendering.
 // North is −Z. Vaults: 0 N, 1 E, 2 S, 3 W. Outer isles: 0 NE, 1 SE, 2 SW, 3 NW.
+import { arenaSpec } from './arenas.js';
 import { CONFIG } from './game.config.ts';
 import { sin, cos, atan2, hypot, PI, sqrt, DEG } from './math.js';
 
@@ -25,7 +26,8 @@ const along = (o, d, k) => P(o.x + d.x * k, o.z + d.z * k);
 const ringIndex = (d) => Math.round(((atan2(d.x, d.z) + 2 * PI) % (2 * PI)) / (PI / 8)) % 16;
 const rot2 = (d, a) => P(d.x * cos(a) - d.z * sin(a), d.x * sin(a) + d.z * cos(a));
 
-export function buildArena() {
+export function buildArena(id = 'caldera') {
+  const spec = arenaSpec(id);
   nextId = 0;
   const solids = [];
   const add = (...s) => { solids.push(...s); return s[0]; };
@@ -45,7 +47,7 @@ export function buildArena() {
     add(ramp(c.x, c.z, 1.6, 1.6, atan2(-d.x, -d.z), G, t2, G - 0.5, 'stairs'));
   }
   // Two altar ramps (NE and SW); the other edges are jump + mantle.
-  const altarRamps = [diagonal[0], diagonal[2]];
+  const altarRamps = spec.ramps.map((i) => diagonal[i]);
   for (const d of altarRamps) {
     const c = along(P(0, 0), d, N.altarR + 2.1);
     add(ramp(c.x, c.z, 1.25, 2.1, atan2(-d.x, -d.z), t2, altar, t2 - 0.5, 'stairs'));
@@ -71,7 +73,7 @@ export function buildArena() {
   });
 
   // ---------- Vaults and main bridges ----------
-  const V = A.vault, B = A.bridge;
+  const V = A.vault, B = { ...A.bridge, w: spec.width };
   const vaults = cardinal.map((d, i) => {
     const c = along(P(0, 0), d, V.dist), t = P(-d.z, d.x), rot = atan2(d.x, d.z);
     add(box(c.x, c.z, V.w / 2, V.d / 2, rot, G, -9, 'vaultDeck', { seed: 40 + i }));
@@ -94,7 +96,7 @@ export function buildArena() {
       const o = (B.w / 2 - 0.15) * side;
       add(span(P(ra.x + t.x * o, ra.z + t.z * o), P(rb.x + t.x * o, rb.z + t.z * o), 0.15, G + B.rail, G - 0.2, 'rail'));
       const m = along(P(0, 0), d, (N.r + V.dist - V.d / 2) / 2);
-      add(cyl(m.x + t.x * 1.15 * side, m.z + t.z * 1.15 * side, 0.38, G + 2.6, G - 0.2, 'bridgePillar'));
+      add(cyl(m.x + t.x * (B.w / 2 - .85) * side, m.z + t.z * (B.w / 2 - .85) * side, 0.38, G + 2.6, G - 0.2, 'bridgePillar'));
     }
     const spawns = [0, 1, 2, 3].map((k) => {
       const ang = k * PI / 2 + PI / 4;
@@ -134,8 +136,24 @@ export function buildArena() {
     return { id: i, name: ['NE', 'SE', 'SW', 'NW'][i], x: c.x, z: c.z, dir: d, side, r: I.r, geyser: { x: geyser.x, y: G, z: geyser.z, phase: i * 5 }, highLedge: { x: hl.x, y: G + I.high, z: hl.z }, walkway: { x: w.x, y: I.low, z: w.z }, steps };
   });
 
+  // Keep large trunks and outcrops solid, clear of every stair and landing.
+  // Cluster the canopy around the Nest and frame the exits from each vault.
+  if (spec.id !== 'caldera') {
+    const tree = (x, z, y, height) => add(cyl(x, z, .44, y + height, y - .1, 'trunk', { base: y, height }));
+    for (const [i, d] of cardinal.entries()) {
+      for (const side of [-1, 1]) {
+        const p = rot2(d, side * .2618);
+        tree(p.x * 16.6, p.z * 16.6, G, 8 + ((i * 5 + side + 4) % 4));
+        const v = vaults[i];
+        tree(v.x + v.tan.x * side * 8, v.z + v.tan.z * side * 8, G, 9 + side);
+      }
+      const isle = isles[i];
+      tree(isle.x + isle.dir.x * 4.6 - isle.side.x * 4, isle.z + isle.dir.z * 4.6 - isle.side.z * 4, G, 11);
+    }
+  }
+
   // ---------- Rope bridges: vault ↔ isle ring (2.2 m wide, 1.8 m plank gap) ----------
-  const R = A.rope, ropes = [];
+  const R = { ...A.rope, gap: spec.gap }, ropes = [];
   vaults.forEach((v, vi) => {
     for (const s of [-1, 1]) {
       const isle = isles[s < 0 ? (vi + 3) % 4 : vi];
@@ -154,6 +172,13 @@ export function buildArena() {
   const S = A.stones, stoneRoutes = [];
   diagonal.forEach((d, i) => {
     const side = P(-d.z, d.x), from = N.r, to = I.dist - I.r;
+    if (spec.paths.includes(i)) {
+      const a = along(P(0, 0), d, from - .3), b = along(P(0, 0), d, to + .6);
+      // Slightly recessed so the deck doesn't flicker where it meets the islands.
+      add(span(a, b, spec.width * .34, G - .04, G - 1, 'bridge', { seed: 240 + i }));
+      stoneRoutes.push({ isle: i, dir: d, stones: [], gaps: [] });
+      return;
+    }
     const spanLen = to - from, gaps = [...S.gaps];
     const rest = spanLen - S.count * 2 * S.r - gaps.reduce((a, b) => a + b, 0);
     while (gaps.length < S.count + 1) gaps.push(rest / (S.count + 1 - S.gaps.length));
@@ -230,15 +255,19 @@ export function buildArena() {
     let prev = start;
     for (const s of route.stones) { const n = nav.add(s.x, s.top, s.z, 'stone'); link(prev, n, 'jump'); prev = n; }
     const end = nav.add(isles[i].x - d.x * (I.r - 1.2), G, isles[i].z - d.z * (I.r - 1.2), 'stoneEnd');
-    link(prev, end, 'jump'); link(end, nav.nodes[isles[i].node]);
+    link(prev, end, route.stones.length ? 'jump' : 'walk'); link(end, nav.nodes[isles[i].node]);
   });
 
   return {
-    solids, nav, vaults, isles, ropes, stoneRoutes, eggSpots, protectorSpawns,
+    spec, solids, nav, vaults, isles, ropes, stoneRoutes, eggSpots, protectorSpawns,
     altar: { x: 0, y: altar, z: 0, r: N.altarR, node: altarNode.id }, tier2: t2,
     bounds: 70,
   };
 }
 
-let cached = null;
-export const arena = () => (cached ??= buildArena());
+const layouts = new Map();
+export function arena(id = 'caldera') {
+  const key = arenaSpec(id).id;
+  if (!layouts.has(key)) layouts.set(key, buildArena(key));
+  return layouts.get(key);
+}

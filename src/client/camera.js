@@ -8,7 +8,7 @@ const K = CONFIG.camera;
 
 export function createCameraRig(camera, world) {
   const C = {
-    yaw: Math.PI, pitch: -0.18, side: 1, sideK: 1, fov: K.fov, pivot: new THREE.Vector3(), dist: K.distance,
+    world, yaw: Math.PI, pitch: -0.18, side: 1, sideK: 1, fov: K.fov, pivot: new THREE.Vector3(), dist: K.distance,
     dip: 0, dipV: 0, shake: 0, shakeOn: true, aimZoom: 0, cinematic: null, follow: false, lastTouch: 0,
   };
   const tmp = new THREE.Vector3();
@@ -23,7 +23,11 @@ export function createCameraRig(camera, world) {
   C.update = (dt, target, sprinting, aiming, moveYaw) => {
     if (C.cinematic) return;
     // Mobile: drift behind the player while the look pad is idle.
-    if (C.follow && performance.now() - C.lastTouch > 900 && moveYaw !== undefined) C.yaw = wrap(C.yaw + wrap(moveYaw - C.yaw) * Math.min(1, dt * K.mobileFollow));
+    if (C.follow && !aiming && performance.now() - C.lastTouch > 900 && moveYaw !== undefined) {
+      const delta = wrap(moveYaw - C.yaw);
+      // A backpedal or strafe on the virtual stick shouldn't turn the view around.
+      if (Math.abs(delta) < 1.15) C.yaw = wrap(C.yaw + delta * (1 - Math.exp(-dt * K.mobileFollow)));
+    }
     C.sideK = damp(C.sideK, C.side, 10, dt);
     const fovT = (sprinting ? K.sprintFov : K.fov) - (aiming ? 8 : 0);
     C.fov = damp(C.fov, fovT, 1 / K.fovEase * 3, dt);
@@ -43,11 +47,15 @@ export function createCameraRig(camera, world) {
     const k = 1 - Math.exp(-K.followLerp * dt);
     if (C.pivot.distanceTo(tmp) > 6) C.pivot.copy(tmp); else C.pivot.lerp(tmp, k);
     const d = aimDir(C.yaw, C.pitch), rx = Math.cos(C.yaw), rz = -Math.sin(C.yaw);
-    const shoulder = K.shoulder * C.sideK;
+    let shoulder = K.shoulder * C.sideK;
+    const side = Math.sign(shoulder);
+    const edge = raycast(C.world, C.pivot.x, C.pivot.y + C.dip, C.pivot.z,
+      rx * side, 0, rz * side, Math.abs(shoulder) + K.collisionPad);
+    if (edge) shoulder = side * Math.max(0, edge.t - K.collisionPad);
     const ox = C.pivot.x + rx * shoulder, oy = C.pivot.y + C.dip, oz = C.pivot.z + rz * shoulder;
     // Spring arm: shorten when a wall is between pivot and camera.
     let want = K.distance - (aiming ? 1.2 : 0);
-    const hit = raycast(world, ox, oy, oz, -d.x, -d.y, -d.z, want + K.collisionPad);
+    const hit = raycast(C.world, ox, oy, oz, -d.x, -d.y, -d.z, want + K.collisionPad);
     const len = hit ? Math.max(0.4, hit.t - K.collisionPad) : want;
     C.dist = len < C.dist ? len : damp(C.dist, len, 6, dt);
     camera.position.set(ox - d.x * C.dist, oy - d.y * C.dist, oz - d.z * C.dist);

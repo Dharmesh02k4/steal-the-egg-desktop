@@ -1,6 +1,5 @@
 // Imperative HUD updates (06 §3–§5). Elements come from ui/Hud.jsx.
 import { CONFIG } from '../shared/game.config.ts';
-import { arena } from '../shared/arena.js';
 import { ROLE, LIFE, EGG, PHASE, FX } from '../shared/protocol.js';
 
 const $ = (id) => document.getElementById(id);
@@ -13,8 +12,8 @@ export function createHud() {
   const set = (id, key, val) => {
     const k = id + '.' + key;
     if (H.cache.get(k) === val) return;
-    H.cache.set(k, val);
     const el = $(id); if (!el) return;
+    H.cache.set(k, val);
     if (key === 'text') el.textContent = val;
     else if (key === 'show') el.classList.toggle('on', !!val);
     else if (key.startsWith('data-')) el.setAttribute(key, val);
@@ -33,8 +32,9 @@ export function createHud() {
   H.reset = () => { H.cache.clear(); H.feed = []; const kf = $('killfeed'); if (kf) kf.innerHTML = ''; };
 
   // Pre-rendered top-down arena image (real 3D render captured at boot).
-  H.setMapImage = (img) => { H.mapBg = img; };
-  const A = arena(), MAP = 120;
+  let A;
+  H.setMapImage = (img, layout) => { H.mapBg = img; A = layout; };
+  const MAP = 120;
   const toMap = (x, z, s) => [s / 2 + (x / MAP) * s, s / 2 + (z / MAP) * s];
 
   H.announce = (text, sub = '', secs = 2.2) => {

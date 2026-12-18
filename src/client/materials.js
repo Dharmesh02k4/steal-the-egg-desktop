@@ -127,6 +127,7 @@ export function bakeTextures(renderer, size) {
 
 // Shared uniforms (lava level, glow, time) so the whole world reacts to the Eruption.
 export const worldUniforms = {
+  uFloor: { value: new THREE.Color() }, uCoverage: { value: 0 },
   uLava: { value: 0 }, uLavaGlow: { value: 1 }, uTime: { value: 0 }, uAsh: { value: 0 },
   uLavaColor: { value: new THREE.Color(1.0, 0.32, 0.06) },
 };
@@ -140,7 +141,7 @@ export function surfaceMaterial(tex, { kind = 'rock', space = 'world', scale = 0
   const m = new THREE.MeshStandardMaterial({ color: tint, roughness: rough, metalness: metal, envMapIntensity: 0.85 });
   m.userData.terrain = true;
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, worldUniforms, { tContact: { value: tex.contact }, tA: { value: A }, tN: { value: N }, uScale: { value: scale }, uAshAmt: { value: ash }, uGlowAmt: { value: glow }, uCracks: { value: cracks }, uStretch: { value: stretch }, uBump: { value: new THREE.Vector2(bump, bumpTop) } });
+    Object.assign(sh.uniforms, worldUniforms, { tWeather: { value: tex.flow }, tContact: { value: tex.contact }, tA: { value: A }, tN: { value: N }, uScale: { value: scale }, uAshAmt: { value: ash }, uGlowAmt: { value: glow }, uCracks: { value: cracks }, uStretch: { value: stretch }, uBump: { value: new THREE.Vector2(bump, bumpTop) } });
     const obj = space === 'object', loc = space === 'local';
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vTP; varying vec3 vTN; varying vec3 vWP; varying vec3 vWN; varying float vRot;' + (loc ? '\nattribute vec3 tpos; attribute vec3 tnor; attribute float trot;' : '') + (sway ? '\nattribute vec4 sway; uniform float uTime;' : ''))
@@ -158,6 +159,7 @@ export function surfaceMaterial(tex, { kind = 'rock', space = 'world', scale = 0
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vTP; varying vec3 vTN; varying vec3 vWP; varying vec3 vWN; varying float vRot;
+uniform sampler2D tWeather; uniform vec3 uFloor; uniform float uCoverage;
 uniform sampler2D tContact; uniform sampler2D tA; uniform sampler2D tN; uniform float uScale, uAshAmt, uGlowAmt, uCracks, uStretch, uLava, uLavaGlow, uTime, uAsh; uniform vec3 uLavaColor; uniform vec2 uBump;
 vec4 triA; vec4 triN; vec3 triW; vec2 triX, triY, triZ;
 void triplanar(){
@@ -194,6 +196,15 @@ void triplanar(){
   // Fallen ash settles in the hollows of upward faces.
   float ashMask = smoothstep(.55, .95, wn.y) * smoothstep(.62, .3, triN.a + (.5 - uAshAmt) * .6) * (uAshAmt + uAsh * .5) * 1.6;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.155, .147, .138) * (.7 + .6 * triN.a), clamp(ashMask, 0., .9));
+  // Moss, sand or snow settles unevenly into seams and shaded margins.
+  if (uCoverage > 0. && uCracks > 0.) {
+    vec2 weather = texture2D(tWeather, vWP.xz * .041 + vWP.y * .017).rg;
+    float amount = .46 * weather.x + .25 * weather.y + .29 * (1. - triN.a);
+    float deposited = smoothstep(.42, .65, amount + .13 * (1. - shade) + .21 * (uCoverage - .65));
+    float cover = deposited * mix(.14, 1., smoothstep(.15, .95, wn.y)) * uCoverage;
+    vec3 grain = uFloor * (.32 + triN.a * .96) * triA.a * shade;
+    diffuseColor.rgb = mix(diffuseColor.rgb * vec3(1.26, 1.32, 1.18), grain, cover * (1. - .45 * uAsh));
+  }
   // Scorched and soot-stained just above the lava.
   float scorch = 1. - smoothstep(uLava + .2, uLava + 3.2, vWP.y);
   diffuseColor.rgb *= 1. - .55 * scorch * uCracks;`)

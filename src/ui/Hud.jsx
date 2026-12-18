@@ -23,6 +23,7 @@ const Slot = ({ id, n, k, label }) => (<div className="kslot" id={id}><Ring id={
 
 export function Hud() {
   const mode = useStore((s) => s.hudMode), touch = useStore((s) => s.touch), screen = useStore((s) => s.screen), cine = useStore((s) => s.cinematic);
+  const eggCount = useStore((s) => s.eggCount);
   if (screen !== 'match') return null;
   return (
     <div id="hud" className={'layer hud ' + (cine ? 'cine' : '')} data-mode={mode}>
@@ -30,7 +31,7 @@ export function Hud() {
       <div id="hudTop">
         <div className="scoreChip teamA"><b id="scoreA">0</b><span>Obsidian</span></div>
         <div className="clockBox panel"><span id="phaseName">Heist</span><b id="timer">2:30</b>
-          <div id="eggRow">{[0, 1, 2, 3].map((i) => <i key={i} className="eggIco" id={'egg' + i} data-s="nest"><Glyph n="egg" /></i>)}</div></div>
+          <div id="eggRow">{Array.from({ length: eggCount }, (_, i) => <i key={i} className="eggIco" id={'egg' + i} data-s="nest"><Glyph n="egg" /></i>)}</div></div>
         <div className="scoreChip teamB"><span>Jade</span><b id="scoreB">0</b></div>
       </div>
       <div id="mapBox" className="panel"><canvas id="minimap" width="220" height="220" /></div>
@@ -74,7 +75,7 @@ export function Hud() {
           <button className="tb slam" data-btn="SLAM">SLAM</button>
           <button className="tb claw" data-btn="CLAW">CLAW</button>
           <div className="wheel"><button className="tb w" data-btn="AIM" data-weapon="0">1</button><button className="tb w" data-btn="AIM" data-weapon="1">2</button><button className="tb w" data-btn="AIM" data-weapon="2">3</button></div>
-          <button className="tb matchMenu" aria-label="Match menu" onClick={() => actions.overlay('pause')}>Ⅱ</button>
+          <button className="tb matchMenu" aria-label="Match menu" onClick={() => actions.overlay('pause')}><svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M4 3h4v14H4zM12 3h4v14h-4z" /></svg></button>
           <button className="tb menuBtn" data-btn="PING" aria-label="Ping">◎</button>
         </div>
       )}

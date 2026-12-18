@@ -10,14 +10,14 @@ import { mix, wrap, clamp } from '../shared/math.js';
 
 const CD_KEYS = ['glue', 'smoke', 'gust', 'tag', 'claw', 'blaster', 'slam', 'net'];
 
-export function openSession({ mode, code, name, look, create, onMessage, onStatus, onFail }) {
+export function openSession({ mode, code, name, look, create, arenaId, teamSize, onMessage, onStatus, onFail }) {
   const S = {
     mode, code: code || randomID(6), name, create, slot: -1, me: -1, table: null, epoch: null, phase: 'joining',
     latency: 0, snaps: [], serverTick: 0, tickEst: 0, view: null, private: null, ack: 0,
     pred: { mv: newMover(), prev: newMover(), pending: [], seq: 0, acc: 0, err: { x: 0, y: 0, z: 0 }, sendBuf: [], ready: false },
     lost: false, started: false,
   };
-  const start = { code: S.code, create: !!create, name, look, solo: mode === 'solo', debug: mode === 'solo' && /[?&]debug=1/.test(location.search) };
+  const start = { code: S.code, create: !!create, name, look, arenaId, teamSize, solo: mode === 'solo', debug: mode === 'solo' && /[?&]debug=1/.test(location.search) };
   const handle = (m) => {
     if (m.k === 'welcome') { S.slot = m.seat; S.lost = false; }
     else if (m.k === 'pong') S.latency = clamp(Date.now() - m.t, 0, 9999);

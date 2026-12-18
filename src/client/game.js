@@ -1,6 +1,7 @@
 // Client controller: boot, scenes (menu, lobby, match), prediction loop, events, cinematics.
 import * as THREE from 'three';
 import { CONFIG, DT } from '../shared/game.config.ts';
+import { arenaSpec, SIZES } from '../shared/arenas.js';
 import { arena } from '../shared/arena.js';
 import { world as collisionWorld, aimFrom, muzzle } from '../shared/match.js';
 import { raycast, groundSolid } from '../shared/collision.js';
@@ -9,6 +10,7 @@ import { aimDir, clamp, wrap, mix } from '../shared/math.js';
 import { defaultQuality } from './renderBudget.js';
 import { createRenderer } from './renderer.js';
 import { bakeTextures, worldUniforms } from './materials.js';
+import { habitats } from './biomes.js';
 import { buildWorld, updateWorld } from './world.js';
 import { skyEnvironment, skyUniforms, HAZE } from './lavaSky.js';
 import { createFx, updateFx, localShot, impactFx, fxEvent, colorblind } from './fx.js';
@@ -36,14 +38,17 @@ export function mountGame() {
   }
   const qOverride = new URLSearchParams(location.search).get('quality');
   if (CONFIG.graphics[qOverride]?.pixelRatio) prefs.quality = qOverride;
+  prefs.arenaId = arenaSpec(prefs.arenaId).id;
+  if (!SIZES.includes(prefs.teamSize)) prefs.teamSize = CONFIG.match.teamSize;
   store.set({ prefs, look, touch });
 
   const R = createRenderer(canvas);
   R.quality = prefs.quality; R.preset = CONFIG.graphics[prefs.quality];
-  const scene = R.scene, camera = R.camera, A = arena(), world = collisionWorld();
+  const scene = R.scene, camera = R.camera;
+  let A = arena(prefs.arenaId), world = collisionWorld(A.spec.id);
   store.set({ loading: 'Forging the caldera…' });
   const tex = bakeTextures(R.renderer, R.preset.texture);
-  const W = buildWorld(R, tex);
+  let W = buildWorld(R, tex, A);
   // ---- lighting: low sun through ash haze, sky light from the environment map, lava light from below ----
   const sunDir = new THREE.Vector3(-0.62, 0.46, -0.64).normalize();
   const sun = new THREE.DirectionalLight(new THREE.Color(1.0, 0.76, 0.55), 3.6);
@@ -56,7 +61,18 @@ export function mountGame() {
   const lavaUp = new THREE.DirectionalLight(new THREE.Color(1, 0.36, 0.08), 0.5); lavaUp.position.set(0.2, -1, 0.1); scene.add(lavaUp, lavaUp.target);
   const fill = new THREE.DirectionalLight(0xb9c6dc, .42); fill.position.set(0.7, 0.4, 0.8); scene.add(fill);
   scene.fog = new THREE.FogExp2(0, 0.0064); scene.fog.color.copy(HAZE);
-  const envRT = skyEnvironment(R.renderer, tex.flow); scene.environment = envRT.texture; scene.environmentIntensity = 0.58;
+  function lightArena() {
+    const h = habitats[A.spec.id];
+    scene.fog.color.copy(HAZE);
+    scene.fog.density = h.density;
+    sun.color.setHex(h.light);
+    sun.intensity = h.tree ? 4.15 : 3.6;
+    hemi.color.setHex(h.tree ? h.haze : 0x9ea6b6);
+    hemi.intensity = h.tree ? 1.06 : .55;
+    fill.intensity = h.tree ? 1.08 : .42;
+  }
+  lightArena();
+  let envRT = skyEnvironment(R.renderer, tex.flow, R.preset.lod ? 256 : 128); scene.environment = envRT.texture; scene.environmentIntensity = 0.58;
   const braziers = [];
   W.braziers.slice(0, 4).forEach((b) => { const l = new THREE.PointLight(0xff8a3a, 8, 9, 2); l.position.set(b.x, b.y + 0.3, b.z); scene.add(l); braziers.push(l); });
   const applyQuality = (q) => {
@@ -109,9 +125,16 @@ export function mountGame() {
   function captureMap() {
     const oc = new THREE.OrthographicCamera(-60, 60, 60, -60, 1, 200);
     oc.position.set(0, 120, 0); oc.up.set(0, 0, -1); oc.lookAt(0, 0, 0);
-    const size = 512, rt = new THREE.WebGLRenderTarget(size, size);
+    const size = R.preset.lod ? 512 : 256, rt = new THREE.WebGLRenderTarget(size, size);
+    updateWorld(W, time, CONFIG.arena.lava);
     const prevFog = scene.fog; scene.fog = null; W.sky.visible = false;
-    R.renderer.setRenderTarget(rt); R.renderer.render(scene, oc); R.renderer.setRenderTarget(null);
+    // Exclude rigs, projectiles and transient FX, even after changing arenas.
+    const hidden = scene.children.filter((o) => o !== W.root && !o.isLight && o.visible);
+    hidden.forEach((o) => { o.visible = false; });
+    oc.updateMatrixWorld();
+    R.cullProps(oc, false);
+    R.renderer.setRenderTarget(rt); R.renderer.render(scene, oc);
+    hidden.forEach((o) => { o.visible = true; }); R.renderer.setRenderTarget(null);
     scene.fog = prevFog; W.sky.visible = true;
     const px = new Uint8Array(size * size * 4); R.renderer.readRenderTargetPixels(rt, 0, 0, size, size, px);
     const c = document.createElement('canvas'); c.width = c.height = size;
@@ -123,7 +146,7 @@ export function mountGame() {
       img.data[d + 3] = 255;
     }
     g.putImageData(img, 0, 0); rt.dispose();
-    hud.setMapImage(c);
+    hud.setMapImage(c, A);
   }
 
   // ---------------- state ----------------
@@ -132,10 +155,28 @@ export function mountGame() {
   const localCd = { glue: 0, smoke: 0, gust: 0, blaster: 0, tag: 0 };
   let localAmmo = CONFIG.hunter.blasterMag, aiming = false, lastFireB = 0, menuLineup = null, spectateSeat = -1;
 
+  function selectArena(id) {
+    const next = arena(id);
+    if (next === A) return;
+    A = next;
+    world = cam.world = collisionWorld(A.spec.id);
+    if (S) S.world = world;
+    W.dispose();
+    W = buildWorld(R, tex, A);
+    W.braziers.slice(0, 4).forEach((b, i) => braziers[i].position.set(b.x, b.y + .3, b.z));
+    lightArena();
+    envRT.dispose();
+    envRT = skyEnvironment(R.renderer, tex.flow, R.preset.lod ? 256 : 128);
+    scene.environment = envRT.texture;
+    R.onQualityWorld(R.preset);
+    mapDirty = true;
+  }
+  let mapDirty = true;
   function setMenuScene() {
     mode = 'menu'; PL.clear(); hud.reset();
     eruption = skyUniforms.uEruption.value = worldUniforms.uAsh.value = 0;
     worldUniforms.uLavaGlow.value = 1;
+    selectArena(prefs.arenaId);
     scene.environmentIntensity = .58;
     for (const key of ['uBlind', 'uStuck', 'uLowHp', 'uRed', 'uGreen', 'uDowned', 'uFlash', 'uEruption']) {
       R.status.uniforms.get(key).value = 0;
@@ -156,7 +197,7 @@ export function mountGame() {
   // ---------------- actions for the UI ----------------
   Object.assign(actions, {
     sound: (n) => { audio.unlock(); audio.play(n === 'ui' ? 'ui' : n); },
-    overlay: (o) => { if (o) input.reset(); store.set({ overlay: o }); if (!o && mode === 'match' && !touch) canvas.requestPointerLock?.(); },
+    overlay: (o) => { if (o) input.reset(); store.set({ overlay: o }); if (!o && mode === 'match' && !touch) canvas.requestPointerLock?.()?.catch(() => {}); },
     quickPlay: () => { audio.unlock(); startSession('solo', true, prefs.name || 'You'); },
     openJoin: (create) => store.set({ connecting: { create, info: '', busy: false } }),
     cancelConnect: () => { if (S) leaveSession(true); store.set({ connecting: null }); },
@@ -172,6 +213,7 @@ export function mountGame() {
     setPref: (k, v) => {
       prefs = { ...prefs, [k]: v }; save('prefs2', prefs); store.set({ prefs });
       if (k === 'quality' && R.quality !== v) { R.setQuality(v); R.warmup(F.warmup); }
+      if (k === 'arenaId') selectArena(v);
       if (k === 'adaptive') R.setAdaptive(v);
       if (k === 'shake') cam.shakeOn = v;
       audio.setVolumes();
@@ -188,7 +230,7 @@ export function mountGame() {
     if (S) leaveSession(false);
     store.set({ connecting: kind === 'online' ? { create, info: 'Connecting…', busy: true, code } : null, error: '' });
     S = openSession({
-      mode: kind, code, name, look, create,
+      mode: kind, code, name, look, create, arenaId: prefs.arenaId, teamSize: prefs.teamSize,
       onMessage: (m) => onMessage(m),
       onStatus: (k, v) => {
         if (k === 'progress') store.set((s) => ({ connecting: s.connecting ? { ...s.connecting, info: v } : null }));
@@ -214,6 +256,15 @@ export function mountGame() {
     if (m.k === 'welcome') { store.set((s) => ({ net: { ...s.net, slot: m.seat }, connecting: null })); return; }
     if (m.k === 'lobby') {
       if (m.phase === 'lobby') {
+        eruption = skyUniforms.uEruption.value = worldUniforms.uAsh.value = 0;
+        worldUniforms.uLavaGlow.value = 1;
+      }
+      selectArena(m.arenaId);
+      if (m.phase === 'play' && mapDirty) {
+        captureMap();
+        mapDirty = false;
+      }
+      if (m.phase === 'lobby') {
         if (S.mode === 'solo' && !S.autoStarted) { S.autoStarted = true; S.send({ k: 'start' }); return; }
         store.set({ lobby: m });
         if (mode !== 'lobby') setLobbyScene();
@@ -234,9 +285,9 @@ export function mountGame() {
       S.newRound = false;
       lastLineup = null;
       mode = 'match'; finalShown = false; cine = null; hud.reset();
-      store.set({ screen: 'match', results: null, final: null, overlay: null });
+      store.set({ screen: 'match', eggCount: M.eggs.length, results: null, final: null, overlay: null });
       input.enabled = true;
-      if (!touch) canvas.requestPointerLock?.();
+      if (!touch && navigator.userActivation?.isActive) canvas.requestPointerLock?.()?.catch(() => {});
       lastPhase = -1;
       R.setDof(false);
     }
@@ -254,7 +305,7 @@ export function mountGame() {
     if (M.phase !== lastPhase) onPhase(M.phase, lastPhase, M);
     lastPhase = M.phase;
     // Round results overlay.
-    if (m.phase === 'result' && M.result) store.set({ results: { ...M.result, round: M.round, suddenDeath: M.suddenDeath, left: M.until / 1000 } });
+    if (m.phase === 'result' && M.result) store.set({ results: { ...M.result, round: M.round, eggCount: M.eggs.length, suddenDeath: M.suddenDeath, left: M.until / 1000 } });
     else if (store.get().results && m.phase !== 'result') store.set({ results: null });
     lastRoomPhase = m.phase;
   }
@@ -486,12 +537,13 @@ export function mountGame() {
     else if (mode === 'final') views = finalFrame(dt);
     else if (mode === 'match' && S?.view) views = matchFrame(dt);
     if (mode !== 'match') camera.updateMatrixWorld();
-    if (views) PL.update(views, { fx: F, onStep, occluded, realShadows: R.preset.shadow > 0, t: time, dt, me: mode === 'match' ? S?.me : -1, myTeam: mode === 'match' ? teamOf(S?.me) : null, camera, eruption: 1, emotes, phase: S?.view?.phase, menu: mode !== 'match', aiming, noTags: mode !== 'match' || !!cine, hidden: (i) => mode === 'menu' && i >= menuLineup.length });
+    if (views) PL.update(views, { world, fx: F, onStep, occluded, realShadows: R.preset.shadow > 0, t: time, dt, me: mode === 'match' ? S?.me : -1, myTeam: mode === 'match' ? teamOf(S?.me) : null, camera, eruption: 1, emotes, phase: S?.view?.phase, menu: mode !== 'match', aiming, noTags: mode !== 'match' || !!cine, hidden: (i) => mode === 'menu' && i >= menuLineup.length });
+    fxOpts.layout = A;
     fxOpts.menu = mode === 'menu';
     updateFx(F, mode === 'match' && S?.view ? fxView() : null, dt, fxOpts);
     F.ambient(camera.position, dt, mode === 'match' ? eruption : 0.15);
     F.braziers(W.braziers, dt);
-    updateWorld(W, time, S?.view?.lava ?? CONFIG.arena.lava);
+    updateWorld(W, time, mode === 'match' ? S?.view?.lava ?? CONFIG.arena.lava : CONFIG.arena.lava);
     // Shadow camera follows the focus point (snapped to texels to avoid shimmer).
     const focus = mode === 'match' && S?.pred ? S.pred.mv : { x: 0, y: G, z: 0 };
     const texel = CONFIG.graphics.shadowSpan / (R.preset.shadow || 1024);
@@ -530,13 +582,13 @@ export function mountGame() {
 
   function menuFrame(dt) {
     // Close hero shot: the camera drifts on a slow arc, hero framed on the right third.
-    const hero = new THREE.Vector3(0.5, A.altar.y, 1.6), a = 0.35 + Math.sin(time * 0.07) * 0.32, r = (camera.aspect < .95 ? 4.5 : 3.57) + Math.sin(time * 0.11) * 0.2;
+    const hero = new THREE.Vector3(0.5, A.altar.y, 1.6), a = .41 + Math.sin(time * .07) * .13, r = (camera.aspect < .95 ? 3.45 : 2.69) + Math.sin(time * .11) * .075;
     camera.position.set(hero.x + Math.sin(a) * r, hero.y + 1.24 + Math.sin(time * 0.3) * 0.05, hero.z + Math.cos(a) * r);
     const side = new THREE.Vector3(-Math.cos(a), 0, Math.sin(a));
-    const offset = camera.aspect < .95 ? .04 : Math.min(1.19, camera.aspect * .65);
-    camera.lookAt(hero.x + side.x * offset, hero.y + (camera.aspect < .95 ? .77 : 1.1), hero.z + side.z * offset);
+    const offset = camera.aspect < .95 ? .04 : Math.min(1.1, camera.aspect * .48);
+    camera.lookAt(hero.x + side.x * offset, hero.y + (camera.aspect < .95 ? .93 : 1.27), hero.z + side.z * offset);
     if (camera.fov !== 42) { camera.fov = 42; camera.updateProjectionMatrix(); }
-    const spots = [[0.5, 1.6, 0.3], [-1.4, -0.4, 0.8], [1.8, -1.2, -0.6], [-0.6, -2.4, 2.6]];
+    const spots = [[0.5, 1.6, 0.3], [-2.45, -.3, .8], [1.4, -2.1, -.6], [-.7, -2.4, 2.6]];
     return menuLineup.map((l, i) => ({ x: spots[i][0], y: A.altar.y, z: spots[i][1], facing: Math.atan2(camera.position.x - spots[i][0], camera.position.z - spots[i][1]) * 0.6 + spots[i][2] * 0.4, vx: 0, vz: 0, vy: 0, grounded: true, life: 0, role: i % 2, weapon: 0, act: 0, egg: i === 0 ? 0 : -1, yaw: 0, pitch: 0, flags: 1 }));
   }
   function lobbyFrame() {
@@ -557,7 +609,7 @@ export function mountGame() {
     const pos = [];
     let k = 0;
     st.lineup.forEach((l, i) => {
-      const isMvp = mv.has(i), x = isMvp ? (l.team === 'A' ? -1.25 : 1.25) : ((k++ - 2.5) * 1.15);
+      const isMvp = mv.has(i), x = isMvp ? (l.team === 'A' ? -1.25 : 1.25) : ((k++ - (st.lineup.length - mv.size - 1) / 2) * 1.15);
       const z = isMvp ? 2.2 : -0.9;
       emotes[i] = st.winner === l.team ? 'win' : st.winner ? 'lose' : null;
       pos.push({ x, y: A.altar.y, z, facing: 0, vx: 0, vz: 0, vy: 0, grounded: true, life: 0, role: 0, weapon: 0, act: 0, egg: -1, yaw: 0, pitch: 0, flags: 1 });
@@ -672,7 +724,6 @@ export function mountGame() {
   store.set({ loading: 'Lighting the lava…' });
   document.fonts?.ready.then(() => {
     if (disposed) return;
-    captureMap();
     setMenuScene();
     R.warmup(F.warmup);
     // Invite links open the join dialog with the code filled in.
@@ -681,14 +732,14 @@ export function mountGame() {
     raf = requestAnimationFrame(frame);
   });
   addEventListener('pointerdown', () => audio.unlock(), { once: true });
-  window.__egg = { R, S: () => S, store, actions, input, cam, arena: A, F, fxEvent, aimDir };
+  window.__egg = { R, S: () => S, store, actions, input, cam, get arena() { return A; }, F, fxEvent, aimDir };
 
   return () => {
     disposed = true; cancelAnimationFrame(raf);
     removeEventListener('resize', onResize); removeEventListener('keydown', onEsc);
     input.dispose(); audio.dispose();
     if (S) try { S.close(false); } catch { /* ignore */ }
-    envRT.dispose(); R.composer?.dispose(); R.renderer.dispose();
+    W.dispose(); envRT.dispose(); R.composer?.dispose(); R.renderer.dispose();
   };
   void mix; void wrap; void muzzle; void selfPlayer; void EGG; void TEAM_COLORS;
 }
