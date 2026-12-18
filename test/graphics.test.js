@@ -38,8 +38,7 @@ test('people file holds every body, outfit, hair cut and accessory for both buil
 
 test('Blender collection has indexed geometry, vertex paint and finishes', () => {
   for (const name of [
-    'Harness', 'RaiderArm', 'SentinelArm', 'Bracer', 'Glove', 'Thigh', 'Greave', 'Boot',
-    'Ribbon', 'Mantle', 'Helm', 'Mask', 'Glue', 'Smoke', 'Gust', 'Ember', 'SunEgg',
+    'Glue', 'Smoke', 'Gust', 'Ember', 'SunEgg',
     'Plinth', 'Beacon', 'Dial', 'Watchtower', 'Chest', 'Skyship',
   ]) {
     const geo = model(name);
