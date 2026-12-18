@@ -1,10 +1,23 @@
 # Credits and licenses
 
-The original Blender meshes, procedural materials, animation and sound are this project's own work. The game loads the bundled `caldera.glb` from the same origin. The editable Blender file is excluded from the web build.
+The props, procedural materials, textures, animation and sound are this project's own work. The human characters are derived from the CC0 MakeHuman base mesh. The game loads `caldera.glb`, `people.glb` and two character textures from the same origin. The editable Blender file is excluded from the web build.
+
+## Characters
+
+| Asset | Source | License |
+|---|---|---|
+| Human base mesh, body-shape targets, skeleton and skin weights | [MakeHuman](http://www.makehumancommunity.org/) community assets as packaged for MPFB2, taken from the `anny` 0.6.2 wheel on PyPI (`anny/data/mpfb2`) | CC0 1.0 |
+
+[tools/people](../tools/people) turns that data into [people.glb](people.glb), [people-albedo.webp](people-albedo.webp) and [people-detail.webp](people-detail.webp): it shapes a male and a female body, re-poses them to the game's bind pose, cuts clothing from the body-suit helper, models hair, kit and armour, paints the skin, eye, hair and cloth textures procedurally, and writes two levels of detail. No scanned or photographed textures are used. Only the CC0 data files of the `anny` package are read; none of its code is used or shipped.
+
+```sh
+pip download anny==0.6.2 --no-deps && unzip anny-*.whl 'anny/data/mpfb2/*' -d mh
+python tools/people/build.py mh/anny/data/mpfb2      # needs numpy, pillow and bpy
+```
 
 ## Blender collection
 
-[tools/forge.py](../tools/forge.py) builds [caldera.blend](caldera.blend) and [caldera.glb](caldera.glb) in Blender 4.3. The 23 meshes include character equipment, four weapons, the Sunbird egg, the extraction skyship, a vault chest, altar decorations, bridge beacons and watchtowers. [Rendering notes](../docs/rendering.md) describe the export.
+[tools/forge.py](../tools/forge.py) builds [caldera.blend](caldera.blend) and [caldera.glb](caldera.glb) in Blender (4.3 or newer; the current files were built with `bpy` 5.3). The meshes are four weapons, the Sunbird egg, the extraction skyship, a vault chest, altar decorations, bridge beacons and watchtowers. [Rendering notes](../docs/rendering.md) describe the export.
 
 ## Fonts (bundled)
 | Asset | Source | License |
@@ -30,12 +43,12 @@ package (`node_modules/@fontsource/*/LICENSE`).
 ## Generated in-game (this project's own work)
 | What | Where |
 |---|---|
-| Customisable faces, skeletal binding of Blender equipment, action and cloth animation | `src/client/characterModel.js` |
+| Character assembly from the people file (skin, hair, team and accent tints), skeleton, action and cloth animation | `src/client/characterModel.js` |
 | Ropes, bridges, islands, ruins, volcano, caldera rim and placement of Blender props | `src/client/players.js`, `fx.js`, `world.js`, `lavaSky.js` |
-| PBR rock, carved stone and wood textures (albedo, normal, roughness, AO), baked on the GPU at load | `src/client/materials.js` |
-| Lava, sky and environment lighting (procedural "HDRI" rendered to a PMREM cube) | `src/client/lavaSky.js` |
+| PBR basalt, weathered stone block and aged timber textures (albedo, normal, roughness, AO), baked on the GPU at load | `src/client/materials.js` |
+| Crusted lava lake, dusk sky, eruption column and environment lighting (procedural "HDRI" rendered to a PMREM cube) | `src/client/lavaSky.js` |
 | Particles, smoke, embers, zone domes, tractor beam | `src/client/fx.js` |
-| Colour-grading LUT, status overlays, heat haze | `src/client/renderer.js` |
+| Neutral colour-grading LUT, status overlays, heat haze | `src/client/renderer.js` |
 | All sound effects, ambience and music (WebAudio synthesis) | `src/client/audio.js` |
 
 ## System services (not shipped)

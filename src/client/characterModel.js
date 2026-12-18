@@ -1,265 +1,109 @@
-// Blender equipment and customisable faces share one skeletal draw per character.
-import { model } from './collection.js';
+// Realistic people: MakeHuman-derived bodies, clothing and hair share one skinned draw per character.
+import { figure, hasFigure, peopleSkeleton, peopleMaps } from './collection.js';
 import * as THREE from 'three';
 
 const T = THREE, V = T.Vector3, C = T.Color, PI = Math.PI, TAU = PI * 2;
-const { sin, cos, abs, sqrt, hypot, min, max, atan2, floor, round, pow } = Math;
+const { sin, cos, abs, hypot, min, max, atan2 } = Math;
 const clamp = (a, l = 0, h = 1) => max(l, min(h, a)), mix = (a, b, k) => a + (b - a) * k;
-const lin = (a, b, t) => new C(a).lerp(new C(b), t), tint = (a, d) => new C(a).multiplyScalar(d).getHex();
-let detail = 1;
 
-// Build-time materials only carry colour + PBR hints; baking turns them into vertex attributes.
-const matcache = new Map(), geoCache = {};
-function phong(color, properties = {}) { const m = new T.MeshLambertMaterial({ color }); m.userData.pbr = properties.pbr || [0.62, 0, 0]; return m; }
-function material(c) {
-  if (c.isMaterial) return c;
-  if (!matcache.has(c)) matcache.set(c, phong(c));
-  return matcache.get(c);
-}
-function put(parent, o, x = 0, y = 0, z = 0) { parent.add(o); o.position.set(x, y, z); return o; }
-function group(p, ...xyz) { return put(p, new T.Group(), ...xyz); }
-function mesh(p, g, m, x = 0, y = 0, z = 0) { return put(p, new T.Mesh(g, material(m)), x, y, z); }
-function ball(p, c, x, y, z, w, h = w, d = w, n = detail ? 24 : 10) {
-  n = min(n, detail ? 14 : 7);
-  let g = geoCache['s' + n] ??= new T.SphereGeometry(1, n, max(4, round(n * .62)));
-  let a = mesh(p, g, c, x, y, z); a.scale.set(w, h, d); return a;
-}
-function hoop(p, c, x, y, z, r, w, n = 40) { return mesh(p, new T.TorusGeometry(r, w, 4, detail ? n : 16), c, x, y, z); }
-function geom(positions, idx, colors, normals) {
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(positions, 3)); g.setIndex(idx);
-  if (colors) g.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
-  if (normals) g.setAttribute('normal', new T.Float32BufferAttribute(normals, 3)); else g.computeVertexNormals();
-  return g;
-}
-function strips(n, m, flip = false) {
-  let id = []; for (let j = 0; j < m - 1; j++) for (let i = 0; i < n; i++) { let a = j * n + i, b = j * n + (i + 1) % n; id.push(...(flip ? [a, a + n, b, b, a + n, b + n] : [a, b, a + n, b, b + n, a + n])); } return id;
-}
-// Sculpted cross sections ordered bottom to top, optionally softened toward a rounded square.
-function form(p, c, rings, exp = 1, n = detail ? 40 : 16) {
-  let pos = [], sg = (a) => Math.sign(a) * pow(abs(a), exp);
-  for (let [y, w, d = w, z = 0, x = 0] of rings) for (let i = 0; i < n; i++) { let a = TAU * i / n; pos.push(x + w * sg(sin(a)), y, z + d * sg(cos(a))); }
-  return mesh(p, geom(pos, strips(n, rings.length)), c);
-}
-function sweep(p, c, points, r, ratio = 1, n = detail ? 10 : 6, k = detail ? 22 : 9) {
-  n = min(n, detail ? 8 : 4);
-  k = min(k, detail ? 18 : max(5, points.length + 1));
-  let path = new T.CatmullRomCurve3(points.map((a) => new V(...a))), pos = [], f = path.computeFrenetFrames(k, false), rs = Array.isArray(r) ? r : [r, r];
-  for (let j = 0; j <= k; j++) {
-    let v = path.getPointAt(j / k), i = j / k * (rs.length - 1), a = floor(i), rad = mix(rs[a], rs[min(a + 1, rs.length - 1)], i - a);
-    for (let l = 0; l < n; l++) { let ang = l * TAU / n; pos.push(...v.clone().addScaledVector(f.normals[j], rad * cos(ang)).addScaledVector(f.binormals[j], rad * sin(ang) * ratio).toArray()); }
-  }
-  return mesh(p, geom(pos, strips(n, k + 1)), c);
-}
-const complexions=[0xffbd89,0xde8654,0xae5d3c,0x78402f,0xffcfab],hairs=[0x5a2c1a,0x1e1827,0x933c20,0xe59a42,0x623984],jerseys=[0xffae12,0x18a5a1,0xec4b47,0x5184f3,0xa568dd,0xf06899];
-function headShape(h,cfg){
- const sk=complexions[cfg.skin],hair=hairs[cfg.hair],girl=cfg.gender===1;
- const blush=lin(sk,0xed6759,.46).getHex(),lip=lin(sk,0x991d23,.67).getHex(),dark=tint(hair,.42);
- let face=form(h,sk,[[-.275,.018,.03,.037],[-.265,.093,.1,.05],[-.24,.156,.16,.041],[-.205,.202,.202,.027],[-.158,.236,.228,.014],[-.118,.249,.24,.006],[-.065,.255,.244,0],[.005,.257,.241,-.002],[.075,.26,.24,-.006],[.158,.25,.235,-.01],[.212,.219,.207,-.014],[.259,.15,.145,-.02],[.29,.01,.01]],.91,detail?32:16);
- const pos=face.geometry.attributes.position,cols=[];
- for(let i=0;i<pos.count;i++){
-  let x=abs(pos.getX(i)),y=pos.getY(i),z=pos.getZ(i);
-  let cheek=Math.exp(-(((x-.163)/.066)**2+((y+.093)/.045)**2))*clamp(z*6);
-  let shade=1-.26*clamp((y-.1)/.075)-.23*clamp((-y-.17)/.1)-.18*clamp((-z-.06)*6);
-  let k=new C(1,1,1).lerp(new C(1,.37,.35),cheek*.86).multiplyScalar(shade);
-  cols.push(k.r,k.g,k.b)
- }
- face.geometry.setAttribute('color',new T.Float32BufferAttribute(cols,3));
- const eyes=[];
- for(let s of [-1,1]){
-  let ear=ball(h,sk,s*.255,-.056,-.003,.057,.076,.047);ear.rotation.z=-s*.36;
-  ball(h,blush,s*.272,-.055,.026,.031,.044,.019).rotation.z=-s*.36;
-  ball(h,sk,s*.259,-.069,.039,.021,.025,.01);
-  let e=group(h,s*.105,-.002,.221);e.rotation.y=s*.33;
-  ball(e,0xfffaf2,0,0,0,.072,.078,.029);
-  let iris=cfg.glasses?0x208291:girl?0x813824:0x62311e;
-  ball(e,0x1c1a2a,-s*.007,.001,.022,.047,.055,.014);
-  ball(e,iris,-s*.007,-.002,.025,.044,.05,.013);
-  ball(e,0x151421,-s*.007,.004,.033,.031,.039,.009);
-  ball(e,0xffffff,-s*.007-.014,.026,.042,.012,.013,.004,12);
-  ball(e,0xe5ffff,-s*.007+.017,-.015,.042,.005,.005,.003,10);
-  sweep(e,0x381d1b,[[-s*.062,.028,.006],[-s*.034,.067,.008],[s*.009,.076,.01],[s*.052,.054,.008],[s*(girl?.087:.071),girl?.047:.012,.001]],[.001,.005,.006,girl?.009:.005,.0001]);
-  eyes.push(e);
-  sweep(h,dark,[[s*.037,.112,.233],[s*.07,.135,.223],[s*.129,.137,.197],[s*.18,.109,.159]],[.005,.014,.014,.001]);
-  if(detail)for(let [x,y,z] of [[.138,-.091,.212],[.157,-.081,.202],[.176,-.094,.188]])ball(h,tint(blush,.89),s*x,y,z,.0045,.004,.003,8);
-  if(cfg.glasses){
-   const frame=cfg.glasses===2?0x241a25:0x172d58;
-   let u=s*.122;
-   const pts=[[-.093,.065],[-.064,.081],[.054,.079],[.097,.064],[.096,.012],[.082,-.057],[.049,-.078],[-.046,-.078],[-.086,-.061],[-.095,.017],[-.093,.065]].map(([x,y])=>[u+s*x,y-.006,.285-x*.226]);
-   sweep(h,frame,pts,.0105,1,10,42);
-   sweep(h,frame,[[s*.211,.049,.262],[s*.24,.051,.227],[s*.25,.046,.126],[s*.267,.019,-.01]],.0095,1.22);
-   ball(h,0xffcf76,s*.219,.048,.271,.006,.006,.004,10)
-  }
- }
- if(cfg.glasses)sweep(h,cfg.glasses===2?0x241a25:0x172d58,[[-.029,-.009,.302],[0,-.001,.307],[.029,-.009,.302]],.009);
- ball(h,sk,0,-.062,.241,.042,.027,.037);ball(h,lin(sk,0xff9985,.41).getHex(),0,-.065,.262,.035,.021,.021);
- for(let s of [-1,1])ball(h,tint(lip,.67),.021*s,-.079,.265,.006,.003,.005,10);
- // Curved smile, inset lip and teeth
- sweep(h,lip,[[-.094,-.138,.231],[-.055,-.154,.237],[0,-.158,.239],[.052,-.149,.238],[.097,-.122,.229]],[.001,.015,.019,.012,.001],.7);
- sweep(h,0xfff9eb,[[-.079,-.142,.237],[-.04,-.146,.245],[0,-.148,.251],[.057,-.14,.245],[.09,-.126,.233]],[.001,.006,.006,.005,.001],.68);
- // The hairline is shorter at the forehead and wraps behind the ears.
- let scalpPos=[],n=detail?32:16,steps=detail?12:7;
- for(let j=0;j<=steps;j++)for(let i=0;i<n;i++){
-  let t=TAU*i/n,b=(1.81-.88*cos(t)+.04*sin(3*t))*(1-j/steps);
-  scalpPos.push(.291*sin(t)*sin(b),.021+.312*cos(b),-.019+.282*cos(t)*sin(b))
- }
- mesh(h,geom(scalpPos,strips(n,steps+1)),hair);
- for(let s of [-1,1]){
-  ball(h,hair,.242*s,.099,-.014,.033,.108,.117).rotation.z=.12*s;
-  if(detail)for(let j=0;j<4;j++)sweep(h,tint(hair,1.32),[[s*.229,.16,.077],[s*.268,.065+j*.013,.004],[s*.207,.012+j*.019,-.172]],[.001,.005,.0001]);
- }
- function lock(pts,r,t=1){
-  sweep(h,tint(hair,t),pts,r,1,detail?16:8,detail?24:10);
-  if(detail)for(let j of [-1,1]){
-   let line=pts.map(([x,y,z],i)=>[x+j*r[i]*.28,y+r[i]*.34,z+r[i]*.887]);
-   sweep(h,tint(hair,t*(j>0?1.94:1.32)),line,[.0001,.003,.004,.002,.0001],1,6,18)
-  }
- }
- if(cfg.helmet) return eyes;
- if(cfg.cut===0){
-  // Swept pompadour with overlapping, tapered locks.
-  for(let i=0;i<7;i++){
-   let k=i/6,x=-.20+k*.40;
-   lock([[x*.84,.175,.066],[x,.224+.024*sin(k*PI),.158-.077*pow(abs(2*k-1),2)],[x*.92-.027,.295+.041*(1-k),.163-.055*k],[x*.75-.081,.347+.051*(1-k),.088],[x*.64-.005,.422+.063*(1-k)-.08*k,-.006]], [.033,.07,.079,.047,.001],1+.13*sin(i*2.2));
-  }
-  lock([[.196,.133,.046],[.244,.196,.031],[.253,.248,-.019],[.242,.272,-.088],[.194,.29,-.166]],[.018,.052,.05,.033,.0001],.92);
- }else if(cfg.cut===1){
-  for(let i=0;i<17;i++){
-   let a=i*2.4,b=sqrt((i+.2)/17)*1.2;
-   ball(h,tint(hair,.88+.23*(i%3)),.245*sin(a)*sin(b),.11+.212*cos(b),-.005+.223*cos(a)*sin(b),.089,.085,.092,detail?16:9)
-  }
- }else {
-  let bob=cfg.cut===2;
-  for(let s of [-1,1]){
-   for(let i=0;i<4;i++)lock([[s*.06,.242,.088],[s*(.003+.034*i),.26+.021*i,.196-.024*i],[s*(.157+.015*i),.199+.029*i,.168-.035*i],[s*.249,.107+.028*i,.077-.06*i],[s*.266,-.071,.05-.075*i]],[.041,.063,.063,.044,.001],1+.128*i);
-   if(bob){
-    ball(h,hair,s*.197,-.073,-.115,.116,.224,.167);
-    lock([[s*.236,.119,.052],[s*.26,.01,.084],[s*.264,-.1,.074],[s*.243,-.199,.061],[s*.21,-.24,.085]],[.021,.046,.041,.028,.0001])
-   }
-  }
-  if(bob)ball(h,hair,0,-.064,-.179,.252,.232,.143);
-  else{
-   ball(h,hair,0,.25,-.249,.149,.155,.167);
-   hoop(h,jerseys[cfg.top],0,.204,-.225,.135,.022).rotation.x=-.77;
-   for(let i=-2;i<=2;i++)lock([[.025*i,.253,-.285],[.037*i,.19,-.401],[.053*i,.057,-.436],[.046*i,-.13,-.391],[.039*i,-.226,-.445]],[.02,.074,.076,.059,.001],1+.09*i)
-  }
- }
- if(cfg.beard){
-  form(h,hair,[[-.308,.002,.024,.04],[-.283,.137,.142,.043],[-.241,.192,.2,.038],[-.204,.22,.224,.027],[-.181,.223,.222,.022]],.9);
-  for(let s of [-1,1]){
-   sweep(h,hair,[[s*.252,.032,.018],[s*.238,-.099,.07],[s*.19,-.175,.153],[s*.107,-.219,.201],[0,-.235,.218]],[.007,.026,.05,.054,.046]);
-   sweep(h,hair,[[0,-.107,.242],[s*.036,-.104,.248],[s*.078,-.116,.234],[s*.124,-.145,.206]],[.009,.018,.014,.001])
-  }
- }
- return eyes
-}
-
+// Customisation palettes (sRGB hex): skin albedo, hair and the accent worn at the neck.
+const complexions = [0xd9a57f, 0xb97f58, 0x94603f, 0x5c3a28, 0xe9c2a6], hairs = [0x3b2314, 0x0f0d0c, 0x6b2f1a, 0xb8925c, 0x46294f], jerseys = [0xc98a1b, 0x1f8c88, 0xb5403c, 0x4268b8, 0x7d54a8, 0xb8577a];
 export const TEAM_COLORS = { A: 0x8a5cff, B: 0x16c9b6 };
 export const GOLD = 0xc9973e, EMBER = 0xff5a1f;
 export { complexions, hairs, jerseys };
 
-function buildBody(cfg, team, guard) {
-  const root = new T.Group(), base = group(root, 0, .82), body = group(base), head = group(body, 0, .742, 0);
-  const eyes = headShape(head, cfg);
-  const equip = (parent, name) => mesh(parent, model(name), 0xffffff);
-  equip(head, guard ? 'Helm' : 'Mask');
-  equip(body, 'Harness');
-  const scarf = group(body, guard ? 0 : .056, .412, -.231);
-  equip(scarf, guard ? 'Mantle' : 'Ribbon');
-  const arms = [], legs = [];
-  for (const s of [-1, 1]) {
-    const u = group(body, .213*s, .38, 0), l = group(u, 0, -.229, 0), palm = group(l, 0, -.203, 0);
-    equip(u, guard ? 'SentinelArm' : 'RaiderArm');
-    equip(l, 'Bracer');
-    equip(palm, 'Glove').scale.x = s;
-    const thigh = group(base, s*.098, 0, 0), knee = group(thigh, 0, -.36, 0), foot = group(knee, 0, -.349, 0);
-    equip(thigh, 'Thigh');
-    equip(knee, 'Greave');
-    equip(foot, 'Boot');
-    arms.push({ u, l, palm, s });
-    legs.push({ thigh, knee, foot, s });
+const SLOT = { FIXED: 0, SKIN: 1, HAIR: 2, ACCENT: 3, TEAM: 4, EYE: 5 };
+const EYE_TILE = 256 / 2048;
+
+// Join the chosen pieces and resolve tints. Source buffers from the GLB stay immutable.
+function assemble(names, look, team) {
+  const parts = names.map(figure);
+  const count = parts.reduce((n, g) => n + g.attributes.position.count, 0);
+  const tris = parts.reduce((n, g) => n + g.index.count, 0);
+  const P = new Float32Array(count * 3), N = new Float32Array(count * 3), U = new Float32Array(count * 2);
+  const K = new Float32Array(count * 3), K2 = new Float32Array(count * 3), Q = new Float32Array(count * 3);
+  const SI = new Uint8Array(count * 4), SW = new Float32Array(count * 4), I = new (count > 65535 ? Uint32Array : Uint16Array)(tris);
+  const skin = new C(complexions[look.skin] ?? complexions[0]), hair = new C(hairs[look.hair] ?? hairs[0]);
+  const tints = [new C(1, 1, 1), skin, hair, new C(jerseys[look.top] ?? jerseys[0]), new C(TEAM_COLORS[team]), new C(1, 1, 1)];
+  const brow = hair.clone().multiplyScalar(.7), c = new C(), c2 = new C();
+  const iris = ((look.skin ?? 0) + (look.hair ?? 0) * 2 + (look.top ?? 0)) % 4;
+  let v = 0, t = 0;
+  for (const g of parts) {
+    const a = g.attributes, n = a.position.count;
+    P.set(a.position.array, v * 3); N.set(a.normal.array, v * 3);
+    for (let i = 0; i < n; i++) {
+      const o = v + i, tag = a._surface.getW(i), slot = tag & 15, mask = tag >> 4;
+      c.setRGB(a.color.getX(i), a.color.getY(i), a.color.getZ(i)).convertSRGBToLinear().multiply(tints[slot] ?? tints[0]);
+      c2.copy(mask === 1 || (mask === 2 && look.beard) ? brow : c);
+      K[o * 3] = c.r; K[o * 3 + 1] = c.g; K[o * 3 + 2] = c.b;
+      K2[o * 3] = c2.r; K2[o * 3 + 1] = c2.g; K2[o * 3 + 2] = c2.b;
+      Q[o * 3] = a._surface.getX(i) / 255; Q[o * 3 + 1] = a._surface.getY(i) / 255; Q[o * 3 + 2] = a._surface.getZ(i) / 255 * 4;
+      U[o * 2] = a.uv.getX(i) + (slot === SLOT.EYE ? (iris % 2) * EYE_TILE : 0); U[o * 2 + 1] = a.uv.getY(i);
+      for (let k = 0; k < 4; k++) { SI[o * 4 + k] = a.skinIndex.getComponent(i, k); SW[o * 4 + k] = a.skinWeight.getComponent(i, k); }
+    }
+    const idx = g.index.array;
+    for (let i = 0; i < idx.length; i++) I[t + i] = idx[i] + v;
+    v += n; t += idx.length;
   }
-  return { root, base, body, head, eyes, arms, legs, scarf, dye: new C(TEAM_COLORS[team]) };
-}
-
-// Bake rigid parts into one skinned mesh. Keep the Blender buffers immutable.
-function bake(parts, mat) {
-  const root = parts.root;
-  root.updateMatrixWorld(true);
-  const bones = [], boneOf = new Map(), eyeGroups = new Set(parts.eyes);
-  const make = (g, parent) => {
-    const b = new T.Bone();
-    b.position.copy(g.position); b.quaternion.copy(g.quaternion); b.scale.copy(g.scale);
-    boneOf.set(g, bones.length); bones.push(b);
-    if (parent) parent.add(b);
-    for (const c of g.children) if (c.isGroup) make(c, b);
-    return b;
-  };
-  const rootBone = make(root, null);
-  const P = [], N = [], K = [], Q = [], SI = [], SW = [], I = [];
-  const v = new V(), n = new V(), nm = new T.Matrix3();
-  root.traverse((o) => {
-    if (!o.isMesh) return;
-    let g = o.parent; while (g && !boneOf.has(g)) g = g.parent;
-    const bi = boneOf.get(g), geo = o.geometry, pos = geo.attributes.position, col = geo.attributes.color;
-    const m4 = o.matrixWorld; nm.getNormalMatrix(m4);
-    const finish = geo.attributes.pbr, c = o.material.color, pbr = o.material.userData.pbr || [0.62, 0, 0];
-    let eye = false; for (let a = o.parent; a; a = a.parent) if (eyeGroups.has(a)) eye = true;
-    const off = P.length / 3;
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(m4); n.fromBufferAttribute(geo.attributes.normal, i).applyMatrix3(nm).normalize();
-      P.push(v.x, v.y, v.z); N.push(n.x, n.y, n.z);
-      const color = finish && finish.getX(i) < 0 ? parts.dye : c;
-      K.push(color.r * (col ? col.getX(i) : 1), color.g * (col ? col.getY(i) : 1), color.b * (col ? col.getZ(i) : 1));
-      if (finish) Q.push(abs(finish.getX(i)), finish.getY(i), finish.getZ(i));
-      else Q.push(pbr[0], pbr[1], eye && c.r > .9 && c.g > .9 ? 0.5 : pbr[2]);
-      SI.push(bi, 0, 0, 0); SW.push(1, 0, 0, 0);
-    }
-    const idx = geo.index;
-    const mirror = m4.determinant() < 0;
-    for (let i = 0; i < (idx?.count ?? pos.count); i++) {
-      const j = mirror ? i + 2 - 2 * (i % 3) : i;
-      I.push(off + (idx ? idx.getX(j) : j));
-    }
-  });
   const geo = new T.BufferGeometry();
-  geo.setAttribute('position', new T.Float32BufferAttribute(P, 3));
-  geo.setAttribute('normal', new T.Float32BufferAttribute(N, 3));
-  geo.setAttribute('color', new T.Float32BufferAttribute(K, 3));
-  geo.setAttribute('pbr', new T.Float32BufferAttribute(Q, 3));
-  geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(SI, 4));
-  geo.setAttribute('skinWeight', new T.Float32BufferAttribute(SW, 4));
-  geo.setIndex(I);
-  const skinned = new T.SkinnedMesh(geo, mat);
-  skinned.add(rootBone);
-  skinned.updateMatrixWorld(true);
-  skinned.bind(new T.Skeleton(bones));
-  skinned.castShadow = true; skinned.receiveShadow = true;
-  const map = (g) => bones[boneOf.get(g)];
-  return {
-    mesh: skinned, rootBone, triangles: I.length / 3,
-    base: map(parts.base), body: map(parts.body), head: map(parts.head), eyes: parts.eyes.map(map),
-    arms: parts.arms.map((a) => ({ u: map(a.u), l: map(a.l), palm: map(a.palm), s: a.s })),
-    legs: parts.legs.map((a) => ({ thigh: map(a.thigh), knee: map(a.knee), foot: map(a.foot), s: a.s })),
-    scarf: map(parts.scarf),
-  };
+  geo.setAttribute('position', new T.BufferAttribute(P, 3));
+  geo.setAttribute('normal', new T.BufferAttribute(N, 3));
+  geo.setAttribute('uv', new T.BufferAttribute(U, 2));
+  geo.setAttribute('color', new T.BufferAttribute(K, 3));
+  geo.setAttribute('color2', new T.BufferAttribute(K2, 3));
+  geo.setAttribute('pbr', new T.BufferAttribute(Q, 3));
+  geo.setAttribute('skinIndex', new T.BufferAttribute(SI, 4));
+  geo.setAttribute('skinWeight', new T.BufferAttribute(SW, 4));
+  geo.setIndex(new T.BufferAttribute(I, 1));
+  return geo;
 }
 
-// PBR from vertex attributes + team rim light + Hunter ember cracks and glowing eyes.
+// Identity-rest bones at the joints baked by tools/people: limbs hang down -Y.
+function skeletonFor(gender) {
+  const { bones: names, parents, joints } = peopleSkeleton(), J = joints[gender];
+  const bones = names.map((name) => { const b = new T.Bone(); b.name = name; return b; });
+  names.forEach((name, i) => {
+    const p = parents[i], at = J[name], from = p < 0 ? [0, 0, 0] : J[names[p]];
+    bones[i].position.set(at[0] - from[0], at[1] - from[1], at[2] - from[2]);
+    if (p >= 0) bones[p].add(bones[i]);
+  });
+  const b = Object.fromEntries(names.map((n, i) => [n, bones[i]]));
+  const thigh = J.thighL[1] - J.kneeL[1], shin = J.kneeL[1] - J.footL[1];
+  return { bones, b, dim: { hip: J.base[1], thigh, shin, ankle: J.footL[1], k: (thigh + shin) / .709, top: J.head[1] + .2 } };
+}
+
+// PBR from vertex attributes and the shared atlas, team rim light, Hunter ember cracks.
 export function characterMaterial(team) {
-  const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, envMapIntensity: 0.9 });
-  m.userData.uniforms = { uRim: { value: new C(TEAM_COLORS[team]).multiplyScalar(0.55) }, uEmber: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 } };
+  const maps = peopleMaps();
+  const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, envMapIntensity: 0.9, map: maps?.albedo ?? null, normalMap: maps?.detail ?? null });
+  m.userData.uniforms = { uRim: { value: new C(TEAM_COLORS[team]).multiplyScalar(0.14) }, uEmber: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 } };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, m.userData.uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 pbr;\nvarying vec3 vPbr;\nvarying vec3 vObj;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPbr = pbr;\nvObj = position;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 pbr;\nattribute vec3 color2;\nvarying vec3 vPbr;\nvarying vec3 vObj;\nvarying vec3 vColor2;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPbr = pbr;\nvObj = position;\nvColor2 = color2;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec3 vPbr; varying vec3 vObj; uniform vec3 uRim; uniform float uEmber; uniform float uTime; uniform float uFlash;
+varying vec3 vPbr; varying vec3 vObj; varying vec3 vColor2; uniform vec3 uRim; uniform float uEmber; uniform float uTime; uniform float uFlash;
 float h3(vec3 p){ p = fract(p * 0.3183 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f);
   return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
              mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
+      // The detail texture packs a tangent-space normal in RG and the hair mask in B.
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  #ifdef USE_MAP
+    diffuseColor.rgb *= 1.25;   // the atlas stores 0.8 as neutral so dust and wear can brighten
+  #endif
+  vec3 eggDetail = vec3(.5, .5, 0.);
+  #ifdef USE_NORMALMAP
+    eggDetail = texture2D(normalMap, vNormalMapUv).xyz;
+    // Inside the strand tile the mask is opacity: frayed hair tips instead of a hard rim.
+    if (vNormalMapUv.x > .5 && vNormalMapUv.x < .75 && vNormalMapUv.y > .75 && eggDetail.z < .5) discard;
+  #endif
+  vec3 eggNormal = vec3(eggDetail.xy * 2. - 1., 0.);
+  eggNormal.z = sqrt(max(.05, 1. - dot(eggNormal.xy, eggNormal.xy)));`)
+      .replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(vColor.rgb, vColor2, eggDetail.z);')
+      .replace('#include <normal_fragment_maps>', T.ShaderChunk.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0', 'eggNormal'))
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vPbr.x;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vPbr.y;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -279,7 +123,7 @@ float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f);
     diffuseColor.rgb *= mix(1.0, 0.55, uEmber * vPbr.y);
   }`);
   };
-  m.customProgramCacheKey = () => 'egg-character';
+  m.customProgramCacheKey = () => 'egg-character' + (m.map ? 1 : 0) + (m.normalMap ? 1 : 0);
   return m;
 }
 
@@ -307,19 +151,30 @@ void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 1.6); g
 }
 
 export function buildCharacter(look, team, role, high = true) {
-  detail = high ? 1 : 0;
-  const parts = buildBody({ ...look, helmet: role !== 0 }, team, role !== 0);
-  detail = 0;
-  const mat = characterMaterial(team);
-  const rig = bake(parts, mat);
-  rig.material = mat;
-  rig.xray = new T.SkinnedMesh(rig.mesh.geometry, xrayMaterial(TEAM_COLORS[team]));
-  rig.xray.bind(rig.mesh.skeleton, rig.mesh.bindMatrix);
+  const g = look.gender === 1 ? 'f' : 'm', lod = high ? 0 : 1, guard = role !== 0;
+  const names = [g + 'Head' + lod, g + 'Hands' + lod, g + (guard ? 'Sentinel' : 'Raider') + lod];
+  if (!guard) names.push(g + 'Hair' + (look.cut ?? 0) + '_' + lod);
+  if (look.glasses) names.push(g + 'Glasses' + look.glasses);
+  const geo = assemble(names.filter(hasFigure), look, team);
+  const mat = characterMaterial(team), sk = skeletonFor(g), b = sk.b;
+  const skinned = new T.SkinnedMesh(geo, mat);
+  skinned.add(b.root);
+  skinned.updateMatrixWorld(true);
+  skinned.bind(new T.Skeleton(sk.bones));
+  skinned.castShadow = true; skinned.receiveShadow = true;
+  const rig = {
+    mesh: skinned, rootBone: b.root, triangles: geo.index.count / 3, material: mat, dim: sk.dim,
+    base: b.base, body: b.body, chest: b.chest, neck: b.neck, head: b.head, eyes: [], scarf: b.cloth,
+    arms: [{ u: b.uR, l: b.lR, palm: b.palmR, s: -1 }, { u: b.uL, l: b.lL, palm: b.palmL, s: 1 }],
+    legs: [{ thigh: b.thighR, knee: b.kneeR, foot: b.footR, s: -1 }, { thigh: b.thighL, knee: b.kneeL, foot: b.footL, s: 1 }],
+  };
+  rig.xray = new T.SkinnedMesh(geo, xrayMaterial(TEAM_COLORS[team]));
+  rig.xray.bind(skinned.skeleton, skinned.bindMatrix);
   rig.xray.visible = false; rig.xray.renderOrder = 20; rig.xray.frustumCulled = false;
-  rig.mesh.add(rig.xray);
+  skinned.add(rig.xray);
   // Stable bound encloses jumps, the downed pose, extended arms and cloth.
   // Avoid a CPU skinning pass for bounding-sphere updates.
-  rig.mesh.boundingSphere = new T.Sphere(new V(0, .95, 0), 1.7);
+  skinned.boundingSphere = new T.Sphere(new V(0, .95, 0), 1.7);
   rig.team = team; rig.role = role;
   Object.assign(rig, { air: 0, burst: 0, phase: 0, strong: 0, bend: 0, lean: 0, bank: 0, holding: 0, aim: 0, kick: 0, crawl: 0, stuck: 0, blind: 0, swing: 0, land: 0, turn: 0 });
   return rig;
@@ -338,7 +193,7 @@ const ease = (x) => x * x * (3 - 2 * x);
  *      act (1 tag, 2 shoot, 3 slam, 4 claw), actAge, stuck, blind, crawl, interact, kneel, landT, emote, menu, gun }
  */
 export function pose(r, s, t, dt) {
-  const { base, body, head, arms, legs, eyes } = r;
+  const { base, body, chest, neck, head, arms, legs, eyes, dim: D } = r, K = D.k;
   const speed = s.crawl ? 0 : min(s.speed, 8), move = clamp(speed / 1.75), fast = clamp((speed - 1.7) / 2.4);
   r.air = damp(r.air, s.air || 0, 19, dt);
   r.burst = damp(r.burst, s.dash ? 1 : 0, 22, dt);
@@ -362,8 +217,8 @@ export function pose(r, s, t, dt) {
   const stuckWiggle = r.stuck * sin(t * 9.5), crawl = r.crawl;
 
   const limp = s.limp ? 1 : 0;
-  let hip = .808 - .044 * A - limp * .05 * Math.max(0, Math.sin(phase)) * A - .04 * fast * A - .029 * cos(phase * 2 - 1.6) * A - .269 * B - .16 * land - .07 * air - .118 * dash + .003 * breathe + .042 * win * sin(t * 9) - .06 * r.stuck - .05 * lose;
-  hip = mix(hip, .2, crawl);
+  let hip = D.hip - K * (.012 + .03 * A + limp * .05 * Math.max(0, Math.sin(phase)) * A + .035 * fast * A + .024 * cos(phase * 2 - 1.6) * A + .269 * B + .16 * land + .07 * air + .118 * dash - .003 * breathe - .042 * win * sin(t * 9) + .06 * r.stuck + .05 * lose);
+  hip = mix(hip, .19, crawl);
   base.position.y = hip; base.position.x = .015 * sin(phase) * A;
   const turnBank = clamp((s.turnRate || 0) * speed * .02, -.16, .16);
   r.bank = damp(r.bank, turnBank, 12, dt);
@@ -373,17 +228,20 @@ export function pose(r, s, t, dt) {
   const drag = .1 + .39 * r.lean + .38 * dash + air * (.05 + .4 * fall);
   r.scarf.rotation.x = damp(r.scarf.rotation.x, drag + flutter - .11 * land, 8, dt);
   r.scarf.rotation.z = damp(r.scarf.rotation.z, .65 * r.bank + .16 * turn + flutter, 6, dt);
-  body.rotation.order = 'YXZ';
+  body.rotation.order = chest.rotation.order = 'YXZ';
   const twist = (s.aimYaw || 0) * .5 * r.aim + stuckWiggle * .3 + swing * (act === 1 ? .55 : .4);
-  body.rotation.set(
-    mix(.016 + r.lean * .24 + B * .95 + (.19 - .31 * fall) * air + .21 * land + .16 * dash + .005 * breathe + .18 * lose - .22 * transform + .12 * r.blind - r.kick * .05, 1.38, crawl),
-    -.21 * turn - .13 * B + twist + (s.menu ? -.1 : 0),
-    -.036 * breathe * (1 - A) * .28 + .026 * turn - r.bank + (s.menu ? .04 : 0) + .05 * stuckWiggle);
+  // The spine shares each lean and twist between the lumbar and chest joints.
+  const bx = mix(.01 + r.lean * .2 + B * .95 + (.19 - .31 * fall) * air + .21 * land + .16 * dash + .005 * breathe + .18 * lose - .22 * transform + .12 * r.blind - r.kick * .05, 1.42, crawl);
+  const by = -.17 * turn - .13 * B + twist + (s.menu ? -.1 : 0);
+  const bz = -.036 * breathe * (1 - A) * .28 + .02 * turn - r.bank + (s.menu ? .03 : 0) + .05 * stuckWiggle;
+  body.rotation.set(bx * .55, by * .4, bz * .5);
+  chest.rotation.set(bx * .45, by * .6, bz * .5);
   const look = clamp((s.aimYaw || 0) - twist, -1, 1);
-  head.rotation.set(
-    mix(-r.lean * .148 - .24 * B + .021 * breathe - (s.aimPitch || 0) * .55 + .4 * lose - .4 * transform + .15 * r.blind * sin(t * 3), -1.15, crawl),
-    .147 * turn + look * .7 + (s.menu ? .19 + .04 * sin(t * 1.1) : 0) + .3 * r.blind * sin(t * 2.2),
-    .024 * turn + (s.menu ? -.07 + .014 * breathe : 0));
+  const hx = mix(-r.lean * .148 - .24 * B + .012 * breathe - (s.aimPitch || 0) * .55 + .4 * lose - .4 * transform + .15 * r.blind * sin(t * 3), -1.15, crawl);
+  const hy = .13 * turn + look * .7 + (s.menu ? .19 + .04 * sin(t * 1.1) : 0) + .3 * r.blind * sin(t * 2.2);
+  const hz = .02 * turn + (s.menu ? -.05 + .01 * breathe : 0);
+  neck.rotation.set(hx * .4, hy * .4, hz * .4);
+  head.rotation.set(hx * .6, hy * .6, hz * .6);
   const blink = (t + (s.seed || 0) * .82) % 3.81;
   for (const e of eyes) e.scale.y = transform ? 1.2 : 1 - .95 * max(0, 1 - abs(blink - 1.92) / .105);
 
@@ -392,27 +250,28 @@ export function pose(r, s, t, dt) {
     // Legs: v1 two-bone gait (planted feet, stride from speed).
     const cycle = (r.phase + i * .5) % 1, contact = mix(.41, .265, fast), sw = clamp((cycle - contact) / (1 - contact)), lift = sin(sw * PI);
     const forward = cycle < contact ? 1 - 2 * cycle / contact : -cos(sw * PI);
-    let dz = forward * A * stride * contact * .5 * (limp && i === 0 ? .55 : 1) + (1 - A) * (side * (s.menu ? .1 : .035)) - .033 * B;
-    let rise = A * (.107 + .163 * fast) * lift * (1 + .36 * cos(PI * sw));
-    dz = mix(dz, side * mix(.31, .145, fall), air);
-    rise = mix(rise, side > 0 ? mix(.29, .053, fall) : mix(.096, .16, fall), air);
-    dz = mix(dz, side * .343, dash);
-    rise = mix(rise, side > 0 ? .215 : .02, dash);
+    let dz = forward * A * stride * contact * .5 * (limp && i === 0 ? .55 : 1) + (1 - A) * (side * (s.menu ? .08 : .03)) - .033 * B;
+    let rise = K * A * (.09 + .15 * fast) * lift * (1 + .36 * cos(PI * sw));
+    dz = mix(dz, side * mix(.31, .145, fall) * K, air);
+    rise = mix(rise, K * (side > 0 ? mix(.29, .053, fall) : mix(.096, .16, fall)), air);
+    dz = mix(dz, side * .343 * K, dash);
+    rise = mix(rise, K * (side > 0 ? .215 : .02), dash);
     if (r.stuck > .01) { dz = mix(dz, side * .12, r.stuck); rise = mix(rise, max(0, sin(t * 9.5 + i * PI)) * .05, r.stuck); }
-    const down = max(.14, hip - .11 - rise), ext = clamp(hypot(dz, down), .14, .709);
-    let kneeAngle = PI - Math.acos(clamp((.36 ** 2 + .349 ** 2 - ext ** 2) / (2 * .36 * .349), -1, 1));
-    let top = -atan2(dz, down) - atan2(.349 * sin(kneeAngle), .36 + .349 * cos(kneeAngle));
-    let spread = side * (.089 + .049 * (s.menu ? 1 : 0) + .135 * B + .038 * air + .1 * r.stuck) * (1 - .58 * A);
+    const L1 = D.thigh, L2 = D.shin;
+    const down = max(.14 * K, hip - D.ankle - rise), ext = clamp(hypot(dz, down), .14 * K, L1 + L2 - .0005);
+    let kneeAngle = PI - Math.acos(clamp((L1 ** 2 + L2 ** 2 - ext ** 2) / (2 * L1 * L2), -1, 1));
+    let top = -atan2(dz, down) - atan2(L2 * sin(kneeAngle), L1 + L2 * cos(kneeAngle));
+    let spread = side * (.05 + .035 * (s.menu ? 1 : 0) + .135 * B + .038 * air + .1 * r.stuck) * (1 - .5 * A);
     if (crawl > .01) {
       const kick = sin(phase + i * PI) * .25 * clamp(s.crawlSpeed || 0);
       top = mix(top, -1.35 + kick, crawl); kneeAngle = mix(kneeAngle, .35 + max(0, kick), crawl); spread = mix(spread, side * .12, crawl);
     }
     thigh.rotation.order = 'ZXY'; thigh.rotation.set(top, 0, spread); knee.rotation.x = kneeAngle;
-    foot.rotation.order = 'XZY'; foot.rotation.set(-top - kneeAngle + .65 * lift * A * (1 - sw) + air * .35, side * (.16 - .12 * A), -spread);
+    foot.rotation.order = 'XZY'; foot.rotation.set(-top - kneeAngle + .65 * lift * A * (1 - sw) + air * .35, side * (.14 - .1 * A), -spread);
 
     // Arms: swing, then layered actions. i = 0 right (gun hand), i = 1 left (egg arm).
     const swingArm = (i ? 1 : -1) * turn;
-    let upper = .22 - swingArm * (.48 + .41 * fast) + .018 * breathe, elbow = -.39 - .57 * A - .27 * fast * A, roll = side * (.165 + .055 * A + .018 * breathe), yaw = 0, wrist = .07;
+    let upper = .06 - swingArm * (.42 + .4 * fast) + .012 * breathe, elbow = -.2 - .5 * A - .45 * fast * A, roll = side * (.15 + .03 * A + .01 * breathe), yaw = 0, wrist = .04;
     let elbowSide = 0, wristSide = 0, tw = 0;
     if (s.menu && i) { upper = .39; elbow = -.96; roll = .25; wrist = .08; }
     if (s.gun && i === 0) { upper = mix(upper, .25, .6); elbow = mix(elbow, -.75, .7); roll = mix(roll, -.12, .5); }

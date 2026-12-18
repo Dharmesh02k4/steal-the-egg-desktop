@@ -6,7 +6,9 @@ const url = new URL('../../assets/caldera.glb', import.meta.url);
 
 const models = new Map();
 export async function loadCollection() {
-  const response = await fetch(url);
+  // Phones and low-memory laptops take the character atlas at half resolution.
+  const small = matchMedia('(pointer: coarse)').matches || navigator.deviceMemory <= 4;
+  const [response] = await Promise.all([fetch(url), loadPeople(small ? 1024 : 0)]);
   if (!response.ok) throw new Error('Caldera collection HTTP ' + response.status);
   await parseCollection(await response.arrayBuffer());
 }
@@ -21,6 +23,47 @@ export async function parseCollection(buffer) {
     models.set(obj.name, geo);
   });
 }
+
+// Realistic characters: skinned pieces, a shared skeleton description and one texture atlas.
+const peopleUrl = new URL('../../assets/people.glb', import.meta.url);
+const albedoUrl = new URL('../../assets/people-albedo.webp', import.meta.url);
+const detailUrl = new URL('../../assets/people-detail.webp', import.meta.url);
+const figures = new Map();
+let skeleton = null, maps = null;
+
+export async function parsePeople(buffer) {
+  const { scene } = await new GLTFLoader().parseAsync(buffer, '');
+  skeleton = scene.userData;
+  scene.traverse((obj) => { if (obj.isMesh) figures.set(obj.name, obj.geometry); });
+}
+
+async function texture(href, srgb, size) {
+  const response = await fetch(href);
+  if (!response.ok) throw new Error('Character texture HTTP ' + response.status);
+  const bitmap = await createImageBitmap(await response.blob(), { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...(size ? { resizeWidth: size, resizeHeight: size, resizeQuality: 'high' } : {}) });
+  const tex = new THREE.Texture(bitmap);
+  tex.flipY = false;
+  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// size: optional edge length to downsample to (phones use half resolution).
+export async function loadPeople(size) {
+  const response = await fetch(peopleUrl);
+  if (!response.ok) throw new Error('Character collection HTTP ' + response.status);
+  const [, albedo, detail] = await Promise.all([parsePeople(await response.arrayBuffer()), texture(albedoUrl, true, size), texture(detailUrl, false, size)]);
+  maps = { albedo, detail };
+}
+
+export const figure = (name) => {
+  if (!figures.has(name)) throw new Error('Missing character mesh ' + name);
+  return figures.get(name);
+};
+export const hasFigure = (name) => figures.has(name);
+export const peopleSkeleton = () => skeleton;
+export const peopleMaps = () => maps;
 
 export function model(name) {
   if (!models.has(name)) throw new Error('Missing Blender mesh ' + name);

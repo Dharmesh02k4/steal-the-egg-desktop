@@ -5,3 +5,5 @@ dist
 .zip
 test-results
 playwright-report
+__pycache__
+.claude/worktrees

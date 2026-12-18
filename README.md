@@ -91,8 +91,8 @@ They were captured in a headless software renderer, so they show the High preset
 
 ## Known issues and limits
 - **Hardware coverage.** Geometry budgets and browser flows are checked in software-rendered Chromium. Real device frame times, battery use and thermal throttling still need hardware testing.
-- **Character rendering.** Faces use the existing customization system. The new Blender kit uses joint-driven cloth and procedural animation. Foot placement on slopes has no terrain IK.
-- **Assets.** The game downloads one local GLB of roughly 770 KiB. Rigging happens in the browser. A failed asset request displays a loading error.
+- **Character rendering.** Characters are realistically proportioned skinned humans with painted skin, eyes, hair and cloth. Animation is still procedural (no motion capture), faces do not animate, and hair and cloth are not simulated beyond the cape swing. Foot placement on slopes has no terrain IK.
+- **Assets.** The game downloads about 3.5 MiB before the first match: props (0.5 MiB), characters (2.5 MiB) and two character textures (0.4 MiB). Phones and low-memory devices get the textures at half size. A failed asset request displays a loading error.
 - **Network testing.** The suite simulates 150 ms round-trip latency and online timeouts. Cross-device WebRTC remains unverified in this build.
 - **Bots:** Easy and Normal bots use bridges only. Hard bots also use the stepping stones and sometimes fall in.
 - **Host tab:** online rooms time out inactive connections after 6.4 s. Local Quick Play survives a stalled renderer, although the simulation can keep ticking.

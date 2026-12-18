@@ -271,10 +271,10 @@ export function Customize() {
       <button className="close" aria-label="Close" onClick={click(() => actions.overlay(null))}><Icon n="x" /></button>
       <h2>Customize</h2>
       <h4>Body</h4>{seg('gender', ['A', 'B'])}
-      <h4>Skin tone</h4>{sw('skin', ['#ffbd89', '#de8654', '#ae5d3c', '#78402f', '#ffcfab'], ['Honey', 'Caramel', 'Cinnamon', 'Cocoa', 'Peach'])}
+      <h4>Skin tone</h4>{sw('skin', ['#d9a57f', '#b97f58', '#94603f', '#5c3a28', '#e9c2a6'], ['Honey', 'Caramel', 'Cinnamon', 'Cocoa', 'Peach'])}
       <h4>Hair style</h4>{seg('cut', ['Quiff', 'Curls', 'Bob', 'Ponytail'])}
-      <h4>Hair color</h4>{sw('hair', ['#5a2c1a', '#1e1827', '#933c20', '#e59a42', '#623984'], ['Brown', 'Black', 'Auburn', 'Blond', 'Plum'])}
-      <h4>Glasses</h4>{seg('glasses', ['None', 'Blue', 'Black'])}
+      <h4>Hair color</h4>{sw('hair', ['#3b2314', '#0f0d0c', '#6b2f1a', '#b8925c', '#46294f'], ['Brown', 'Black', 'Auburn', 'Blond', 'Plum'])}
+      <h4>Glasses</h4>{seg('glasses', ['None', 'Round', 'Square'])}
       <h4>Facial hair</h4>{seg('beard', ['None', 'Beard'])}
       <p className="fine">Team colors and role gear are added in matches.</p>
       <button className="btn primary" onClick={click(() => actions.overlay(null))}><Icon n="check" />Done</button>

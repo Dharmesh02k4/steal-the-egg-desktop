@@ -91,7 +91,8 @@ export function createPlayers(R, labelsEl) {
     if (kind < 0) { e.gun = null; return; }
     e.guns ??= {};
     e.gun = e.guns[kind] ??= gunModel(kind);
-    e.gun.position.set(0, -0.11, 0.035); e.gun.rotation.set(Math.PI / 2, 0, 0);
+    // The grip sits in the closed right fist; the barrel runs on along the forearm.
+    e.gun.position.set(0.028, -0.1, 0.03); e.gun.rotation.set(Math.PI / 2, 0, 0); e.gun.scale.setScalar(0.7);
     e.rig.arms[0].palm.add(e.gun);
   }
   const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
@@ -99,9 +100,9 @@ export function createPlayers(R, labelsEl) {
   P.eggAnchor = (seat) => {
     const e = list[seat];
     if (!e?.rig?.mesh.visible) return null;
-    e.rig.body.updateWorldMatrix(true, false);
-    tmpV.set(.238, .306, .311).applyMatrix4(e.rig.body.matrixWorld);
-    e.rig.body.getWorldQuaternion(tmpQ);
+    e.rig.chest.updateWorldMatrix(true, false);
+    tmpV.set(.15, .1, .3).applyMatrix4(e.rig.chest.matrixWorld);
+    e.rig.chest.getWorldQuaternion(tmpQ);
     return { pos: tmpV, quat: tmpQ };
   };
   /**
@@ -148,7 +149,7 @@ export function createPlayers(R, labelsEl) {
       // Stuck goo at the feet, smoke wisps when blinded, shiny outline while immune.
       e.goo.visible = !!v.stuck;
       if (v.stuck) { e.goo.position.set(v.x, (v.ground ?? v.y) + 0.02, v.z); const w = 1 + Math.sin(o.t * 6 + i) * 0.04; e.goo.scale.set(w, 1 + Math.sin(o.t * 4) * 0.06, w); }
-      if (v.blind && o.fx && Math.random() < o.dt * 14) o.fx.smoke.spawn(v.x + (Math.random() - .5) * .5, v.y + 1.75 + Math.random() * .3, v.z + (Math.random() - .5) * .5, (Math.random() - .5) * .4, .25, (Math.random() - .5) * .4, 1.1, .35, .62, .63, .66, .7, { grow: .5 });
+      if (v.blind && o.fx && Math.random() < o.dt * 14) o.fx.smoke.spawn(v.x + (Math.random() - .5) * .5, v.y + 1.65 + Math.random() * .3, v.z + (Math.random() - .5) * .5, (Math.random() - .5) * .4, .25, (Math.random() - .5) * .4, 1.1, .35, .62, .63, .66, .7, { grow: .5 });
       const immune = (v.immGlue || v.immBlind) && !v.stuck && !v.blind;
       // Immune: shiny silver rim on the visible body.
       if (immune) r.material.userData.uniforms.uRim.value.setRGB(1.1 + 0.4 * Math.sin(o.t * 10), 1.1 + 0.4 * Math.sin(o.t * 10), 1.25);
@@ -166,7 +167,7 @@ export function createPlayers(R, labelsEl) {
       e.shadow.material.opacity = o.realShadows ? .57 : 1;
       // Name tag.
       if (e.tag && o.camera) {
-        tmpV.set(v.x, v.y + 2.25, v.z).project(o.camera);
+        tmpV.set(v.x, v.y + r.dim.top + .22, v.z).project(o.camera);
         const d = o.camera.position.distanceTo(r.mesh.position);
         const show = i !== o.me && tmpV.z < 1 && (mate || d < 22 || v.reveal) && !o.noTags;
         e.tag.style.display = show ? '' : 'none';
