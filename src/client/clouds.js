@@ -36,7 +36,7 @@ export function createCloudLayer(material) {
         const wave = Math.sin(phase * 3.4 + time * .57);
         positions.setXYZ(n, c.x + Math.cos(a) * radius, base + 1.6 + wave, c.z + Math.sin(a) * radius);
         sizes.setX(n, 5.3 + .45 * wave);
-        colors.setXYZW(n, .55, .56, .58, .93 * opacity);
+        colors.setXYZW(n, .43, .425, .42, .93 * opacity);
         n++;
       }
     }

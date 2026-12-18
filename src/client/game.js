@@ -10,7 +10,7 @@ import { defaultQuality } from './renderBudget.js';
 import { createRenderer } from './renderer.js';
 import { bakeTextures, worldUniforms } from './materials.js';
 import { buildWorld, updateWorld } from './world.js';
-import { skyEnvironment, skyUniforms } from './lavaSky.js';
+import { skyEnvironment, skyUniforms, HAZE } from './lavaSky.js';
 import { createFx, updateFx, localShot, impactFx, fxEvent, colorblind } from './fx.js';
 import { createPlayers } from './players.js';
 import { createCameraRig } from './camera.js';
@@ -44,18 +44,18 @@ export function mountGame() {
   store.set({ loading: 'Forging the caldera…' });
   const tex = bakeTextures(R.renderer, R.preset.texture);
   const W = buildWorld(R, tex);
-  // ---- lighting: warm low key from the dusk sun, lava bounce from below, cool fill ----
+  // ---- lighting: low sun through ash haze, sky light from the environment map, lava light from below ----
   const sunDir = new THREE.Vector3(-0.62, 0.46, -0.64).normalize();
-  const sun = new THREE.DirectionalLight(new THREE.Color(1.0, 0.76, 0.54), 2.55);
+  const sun = new THREE.DirectionalLight(new THREE.Color(1.0, 0.76, 0.55), 3.6);
   sun.castShadow = true;
   const span = CONFIG.graphics.shadowSpan / 2;
   Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 260 });
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035; sun.shadow.radius = 2.5;
   scene.add(sun, sun.target);
-  const hemi = new THREE.HemisphereLight(0xb4ccff, 0xff7541, 0.73); scene.add(hemi);
-  const lavaUp = new THREE.DirectionalLight(new THREE.Color(1, 0.36, 0.08), 0.75); lavaUp.position.set(0.2, -1, 0.1); scene.add(lavaUp, lavaUp.target);
-  const fill = new THREE.DirectionalLight(0xc4dcff, .94); fill.position.set(0.7, 0.4, 0.8); scene.add(fill);
-  scene.fog = new THREE.FogExp2(0x6f465c, 0.0081);
+  const hemi = new THREE.HemisphereLight(0x9ea6b6, 0x2a211c, 0.55); scene.add(hemi);
+  const lavaUp = new THREE.DirectionalLight(new THREE.Color(1, 0.36, 0.08), 0.5); lavaUp.position.set(0.2, -1, 0.1); scene.add(lavaUp, lavaUp.target);
+  const fill = new THREE.DirectionalLight(0xb9c6dc, .42); fill.position.set(0.7, 0.4, 0.8); scene.add(fill);
+  scene.fog = new THREE.FogExp2(0, 0.0064); scene.fog.color.copy(HAZE);
   const envRT = skyEnvironment(R.renderer, tex.flow); scene.environment = envRT.texture; scene.environmentIntensity = 0.58;
   const braziers = [];
   W.braziers.slice(0, 4).forEach((b) => { const l = new THREE.PointLight(0xff8a3a, 8, 9, 2); l.position.set(b.x, b.y + 0.3, b.z); scene.add(l); braziers.push(l); });

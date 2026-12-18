@@ -360,7 +360,7 @@ export const fxEvent = {
   },
   geyserWarn(F, g) { F.add.burst(14, g.x, g.y + 0.05, g.z, 1.2, 0.6, 0.4, 0xff5a10, { hdr: 3, hemi: true, spread: 2 }); },
   geyser(F, g) {
-    for (let i = 0; i < 160 * F.add.scale; i++) F.add.spawn(g.x + (Math.random() - .5) * 2.2, g.y, g.z + (Math.random() - .5) * 2.2, (Math.random() - .5) * 2.5, 10 + Math.random() * 9, (Math.random() - .5) * 2.5, 0.9 + Math.random() * 0.6, 0.5, 5, 1.4, 0.2, 1, { grav: 14, drag: 0.4 });
+    for (let i = 0; i < 160 * F.add.scale; i++) F.add.spawn(g.x + (Math.random() - .5) * 2.2, g.y, g.z + (Math.random() - .5) * 2.2, (Math.random() - .5) * 2.5, 10 + Math.random() * 9, (Math.random() - .5) * 2.5, 0.9 + Math.random() * 0.6, 0.14 + Math.random() * Math.random() * 0.3, 5, 1.4, 0.2, 1, { grav: 14, drag: 0.4 });
     F.smoke.burst(30, g.x, g.y + 2, g.z, 3, 2.2, 2.4, 0x2a1d18, { up: 3, grow: 2, alpha: 0.8 });
   },
   lava(F, p) { F.add.burst(60, p.x, p.y, p.z, 6, 0.9, 0.35, 0xff6a10, { hdr: 4, grav: 12, hemi: true, up: 4 }); F.smoke.burst(14, p.x, p.y + 0.5, p.z, 2, 2, 2, 0x2a201c, { grow: 2, up: 2 }); },
