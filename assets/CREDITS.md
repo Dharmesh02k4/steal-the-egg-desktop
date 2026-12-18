@@ -4,7 +4,7 @@ The original Blender meshes, procedural materials, animation and sound are this 
 
 ## Blender collection
 
-[tools/forge.py](../tools/forge.py) builds [caldera.blend](caldera.blend) and [caldera.glb](caldera.glb) in Blender 4.3. The 23 meshes include character equipment, four weapons, the Sunbird egg, the extraction skyship, a vault chest, altar decorations, bridge beacons and watchtowers. [Rendering notes](../docs/rendering.md) describe the export.
+[tools/forge.py](../tools/forge.py) builds [caldera.blend](caldera.blend) and [caldera.glb](caldera.glb) in Blender (4.3 or newer; the current files were built with `bpy` 5.3). The 23 meshes include character equipment, four weapons, the Sunbird egg, the extraction skyship, a vault chest, altar decorations, bridge beacons and watchtowers. [Rendering notes](../docs/rendering.md) describe the export.
 
 ## Fonts (bundled)
 | Asset | Source | License |
@@ -32,10 +32,10 @@ package (`node_modules/@fontsource/*/LICENSE`).
 |---|---|
 | Customisable faces, skeletal binding of Blender equipment, action and cloth animation | `src/client/characterModel.js` |
 | Ropes, bridges, islands, ruins, volcano, caldera rim and placement of Blender props | `src/client/players.js`, `fx.js`, `world.js`, `lavaSky.js` |
-| PBR rock, carved stone and wood textures (albedo, normal, roughness, AO), baked on the GPU at load | `src/client/materials.js` |
-| Lava, sky and environment lighting (procedural "HDRI" rendered to a PMREM cube) | `src/client/lavaSky.js` |
+| PBR basalt, weathered stone block and aged timber textures (albedo, normal, roughness, AO), baked on the GPU at load | `src/client/materials.js` |
+| Crusted lava lake, dusk sky, eruption column and environment lighting (procedural "HDRI" rendered to a PMREM cube) | `src/client/lavaSky.js` |
 | Particles, smoke, embers, zone domes, tractor beam | `src/client/fx.js` |
-| Colour-grading LUT, status overlays, heat haze | `src/client/renderer.js` |
+| Neutral colour-grading LUT, status overlays, heat haze | `src/client/renderer.js` |
 | All sound effects, ambience and music (WebAudio synthesis) | `src/client/audio.js` |
 
 ## System services (not shipped)

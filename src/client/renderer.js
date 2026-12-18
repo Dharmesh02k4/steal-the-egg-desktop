@@ -61,7 +61,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   c = mix(c, vec3(1., .12, .08), band * uRed * (.32 + .22 * sin(uTime * 4.)) * chev);
   c = mix(c, vec3(.2, 1., .82), band * uGreen * .4 * stripes);
   c += vec3(1., .5, .3) * uFlash * (1. - r);
-  c = mix(c, c * vec3(1.12, .9, .82), uEruption * .35);
+  c = mix(c, c * vec3(1.08, .93, .86), uEruption * .35);
   outputColor = vec4(c, inputColor.a);
 }`, {
       attributes: haze ? EffectAttribute.DEPTH : EffectAttribute.NONE,
@@ -71,7 +71,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   }
 }
 
-// Cinematic grade: cool shadows, warm highlights, a touch more contrast.
+// Neutral filmic grade: a gentle contrast curve, slightly reduced saturation
+// and only a trace of warmth in the highlights. No colour cast in the shadows.
 function gradingLUT() {
   const lut = LookupTexture.createNeutral(32), d = lut.image.data, n = 32;
   for (let i = 0; i < n * n * n; i++) {
@@ -79,10 +80,10 @@ function gradingLUT() {
     const max = d instanceof Uint8Array ? 255 : 1;
     r /= max; g /= max; b /= max;
     const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    const sh = 1 - Math.min(1, l * 2.2), hi = Math.max(0, l * 1.6 - 0.6);
-    r += -0.02 * sh + 0.05 * hi; g += 0.0 * sh + 0.015 * hi; b += 0.04 * sh - 0.05 * hi;
-    const k = 1.08; r = (r - 0.5) * k + 0.5; g = (g - 0.5) * k + 0.5; b = (b - 0.5) * k + 0.5;
-    const L2 = 0.2126 * r + 0.7152 * g + 0.0722 * b, sat = 1.08;
+    const hi = Math.max(0, l * 1.6 - 0.6);
+    r += 0.018 * hi; g += 0.006 * hi; b -= 0.02 * hi;
+    const k = 1.1; r = (r - 0.46) * k + 0.46; g = (g - 0.46) * k + 0.46; b = (b - 0.46) * k + 0.46;
+    const L2 = 0.2126 * r + 0.7152 * g + 0.0722 * b, sat = 0.94;
     r = L2 + (r - L2) * sat; g = L2 + (g - L2) * sat; b = L2 + (b - L2) * sat;
     d[i * 4] = Math.max(0, Math.min(1, r)) * max; d[i * 4 + 1] = Math.max(0, Math.min(1, g)) * max; d[i * 4 + 2] = Math.max(0, Math.min(1, b)) * max;
   }
@@ -116,7 +117,7 @@ export function createRenderer(canvas) {
     composer.addPass(new RenderPass(scene, camera));
     if (q.ao && hdr) {
       const ao = new N8AOPostPass(scene, camera, innerWidth, innerHeight);
-      Object.assign(ao.configuration, { aoRadius: 1.6, distanceFalloff: 0.8, intensity: 2.2, color: new THREE.Color(0x0b0604), halfRes: R.quality !== 'ultra', gammaCorrection: false });
+      Object.assign(ao.configuration, { aoRadius: 1.9, distanceFalloff: 0.8, intensity: 2.6, color: new THREE.Color(0x050403), halfRes: R.quality !== 'ultra', gammaCorrection: false });
       ao.setQualityMode(R.quality === 'ultra' ? 'High' : 'Medium');
       composer.addPass(ao);
       R.ao = ao;
@@ -129,11 +130,11 @@ export function createRenderer(canvas) {
       setDof(R.dofOn, focusTarget, focusRange);
     }
     const effects = [];
-    if (q.bloom && hdr) effects.push(R.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.85, luminanceSmoothing: 0.3, intensity: .68, radius: .64, levels: q.lod === 1 ? 4 : 6 }));
+    if (q.bloom && hdr) effects.push(R.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.0, luminanceSmoothing: 0.35, intensity: .5, radius: .62, levels: q.lod === 1 ? 4 : 6 }));
     if (hdr) effects.push(new ToneMappingEffect({ mode: ToneMappingMode.AGX }));
     effects.push(new LUT3DEffect(gradingLUT(), { blendFunction: BlendFunction.NORMAL }));
     effects.push(status);
-    effects.push(new VignetteEffect({ darkness: 0.5, offset: 0.32 }));
+    effects.push(new VignetteEffect({ darkness: 0.36, offset: 0.34 }));
     if (q.lod >= 2) { const n = new NoiseEffect({ premultiply: true }); n.blendMode.opacity.value = 0.022; effects.push(n); }
     composer.addPass(new EffectPass(camera, ...effects));
     if (q.smaa) composer.addPass(new EffectPass(camera, new SMAAEffect()));

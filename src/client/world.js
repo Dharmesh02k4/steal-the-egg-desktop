@@ -67,9 +67,10 @@ class Buckets {
   }
 }
 
-// Rock column: flat walkable top that matches the collision radius, rough flanks that taper into the lava.
-function rockColumn(r, top, bottom, seed, segs = 48, taper = 0.45) {
-  const h = top - bottom, geo = new THREE.CylinderGeometry(r, r * taper, h, segs, Math.max(3, Math.round(h / 2.5)), false);
+// Rock column: flat walkable top that matches the collision radius, fractured cliff flanks
+// that step down into the lava. Never wider than the collision radius near the top.
+function rockColumn(r, top, bottom, seed, segs = 48, taper = 0.45, rows = 0) {
+  const h = top - bottom, geo = new THREE.CylinderGeometry(r, r * taper, h, segs, rows || Math.max(3, Math.round(h / 2.5)), false);
   geo.translate(0, bottom + h / 2, 0);
   const p = geo.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
@@ -84,22 +85,36 @@ function rockColumn(r, top, bottom, seed, segs = 48, taper = 0.45) {
       // Rim stays at the collision edge, cap stays flat.
       if (rr > r * 0.98) k = 1 - 0.015;
     } else {
+      // Arc length keeps buttresses about the same width on small and large stacks.
+      const s = a * Math.max(1.4, r * 0.32);
       const n = N3(Math.cos(a) * 1.4 + seed, v.y * 0.35, Math.sin(a) * 1.4);
-      k = 1 - 0.04 * (1 - depth) + (n - 0.45) * 0.35 * depth;
-      v.y += (N3(a * 3 + seed, v.y, 1) - 0.5) * 0.4 * depth;
+      const buttress = Math.abs(N3(s + seed * 3.1, v.y * 0.12, 4.2) - 0.5) * 2;
+      const bench = Math.sin(v.y * 1.15 + N3(s * 0.5, 0.3, seed) * 5);
+      k = 1 - 0.04 * (1 - depth) + ((n - 0.45) * 0.3 - buttress * 0.16 + bench * 0.045) * depth;
+      // Fan out into a scree apron where the stack meets the lava.
+      k += Math.max(0, 1.6 - v.y) * 0.022 * (0.4 + n);
+      v.y += (N3(a * 3 + seed, v.y, 1) - 0.5) * 0.5 * depth;
     }
     p.setXYZ(i, v.x * k, v.y, v.z * k);
   }
   geo.computeVertexNormals();
   return geo;
 }
+// Boulders: a noisy lump cut by a few random planes, like frost-split basalt blocks.
 function boulderGeo(r, h, seed) {
   // Shared vertices so displacement stays watertight and normals are smooth.
   const g = mergeVertices(new THREE.IcosahedronGeometry(1, 2).deleteAttribute('normal').deleteAttribute('uv')), p = g.attributes.position, v = new THREE.Vector3();
+  const rnd = mulberry(seed * 31 + 7), planes = [];
+  for (let i = 0; i < 7; i++) {
+    const n = new THREE.Vector3(rnd() * 2 - 1, rnd() * 1.4 - 0.25, rnd() * 2 - 1).normalize();
+    planes.push({ n, d: 0.62 + rnd() * 0.3 });
+  }
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const n = N3(v.x * 1.7 + seed, v.y * 1.7, v.z * 1.7) + N3(v.x * 5 + seed, v.y * 5, v.z * 5) * 0.25;
-    v.multiplyScalar(0.78 + n * 0.42);
+    let k = 0.86 + n * 0.3;
+    for (const pl of planes) { const along = v.dot(pl.n); if (along * k > pl.d) k = pl.d / along; }
+    v.multiplyScalar(k);
     v.y = v.y < 0 ? v.y * 0.6 : v.y;
     p.setXYZ(i, v.x * r, (v.y + 0.55) * (h / 1.5), v.z * r);
   }
@@ -155,16 +170,17 @@ export function buildWorld(R, tex) {
   const A = arena(), root = new THREE.Group(), B = new Buckets();
   tex.contact = contactMap(A.solids);
   const mats = {
-    rock: surfaceMaterial(tex, { kind: 'rock', scale: 0.22, ash: 0.32 }),
-    darkRock: surfaceMaterial(tex, { kind: 'rock', scale: 0.12, ash: 0.15, tint: 0x9a8f88 }),
-    brick: surfaceMaterial(tex, { kind: 'brick', space: 'local', scale: 0.3, ash: 0.3, cracks: 0.4, tint: 0x777483 }),
-    paving: surfaceMaterial(tex, { kind: 'brick', space: 'local', scale: 0.2, ash: 0.25, cracks: 0.2, tint: 0x7f8196 }),
+    rock: surfaceMaterial(tex, { kind: 'rock', scale: 0.2, ash: 0.46, stretch: 0.42, bump: 0.85, bumpTop: 0.5 }),
+    darkRock: surfaceMaterial(tex, { kind: 'rock', scale: 0.12, ash: 0.15, tint: 0x8c8782 }),
+    brick: surfaceMaterial(tex, { kind: 'brick', space: 'local', scale: 0.3, ash: 0.3, cracks: 0.4, tint: 0xb9b3ab }),
+    paving: surfaceMaterial(tex, { kind: 'brick', space: 'local', scale: 0.2, ash: 0.28, cracks: 0.2, tint: 0xcbc6bd }),
     wood: surfaceMaterial(tex, { kind: 'wood', space: 'local', scale: 0.45, cracks: 0, glow: 0.7, sway: true }),
-    crate: surfaceMaterial(tex, { kind: 'wood', space: 'local', scale: 0.55, cracks: 0, glow: 0.8 }),
-    metal: new THREE.MeshStandardMaterial({ color: 0x2b2826, roughness: 0.45, metalness: 1 }),
-    gold: new THREE.MeshStandardMaterial({ color: 0xb9893a, roughness: 0.3, metalness: 1, emissive: 0x2a1200 }),
-    rope: surfaceMaterial(tex, { kind: 'wood', space: 'local', scale: 3, cracks: 0, glow: 0.5, tint: 0xc8a878, sway: true }),
-    glow: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: new THREE.Color(2.0, 0.85, 0.22), roughness: 1 }),
+    crate: surfaceMaterial(tex, { kind: 'wood', space: 'local', scale: 0.55, cracks: 0, glow: 0.8, tint: 0xc9c2b8 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x1d1c1b, roughness: 0.55, metalness: 1 }),
+    // Aged bronze inlay rather than polished gold.
+    gold: new THREE.MeshStandardMaterial({ color: 0x7d5f33, roughness: 0.46, metalness: 1, emissive: 0x140a02 }),
+    rope: surfaceMaterial(tex, { kind: 'wood', space: 'local', scale: 3, cracks: 0, glow: 0.5, tint: 0xd8c6a0, sway: true }),
+    glow: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: new THREE.Color(1.9, 0.78, 0.2), roughness: 1 }),
   };
   mats.metal.envMapIntensity = 0.6;
   const rand = mulberry(5);
@@ -175,7 +191,7 @@ export function buildWorld(R, tex) {
     switch (s.kind) {
       case 'island': case 'stone': case 'ledge': {
         const segs = s.r > 12 ? 64 : s.r > 4 ? 32 : 12;
-        B.add('rock', rockColumn(s.r, s.top, s.kind === 'island' ? -7 : s.bottom === -9 ? -5 : s.bottom, s.seed || 1, segs, s.kind === 'island' ? 0.4 : 0.55), { x: s.x, z: s.z });
+        B.add('rock', rockColumn(s.r, s.top, s.kind === 'island' ? -7 : s.bottom === -9 ? -5 : s.bottom, s.seed || 1, segs, s.kind === 'island' ? 0.8 : 0.84, s.kind === 'island' ? 8 : 0), { x: s.x, z: s.z });
         break;
       }
       case 'walkway': {
@@ -230,7 +246,7 @@ export function buildWorld(R, tex) {
         const h = s.top - s.bottom, g = chipBox(s.hx * 2, 1.2, s.hz * 2, s.seed, 0.25, [8, 1, 8]);
         g.translate(0, s.top - 0.6, 0);
         B.add('paving', g, { x: s.x, z: s.z, rot: s.rot, local: true });
-        const under = rockColumn(Math.hypot(s.hx, s.hz) * 0.82, s.top - 1.1, -7, s.seed, 28, 0.35);
+        const under = rockColumn(Math.hypot(s.hx, s.hz) * 0.82, s.top - 1.1, -7, s.seed, 28, 0.74, 7);
         B.add('rock', under, { x: s.x, z: s.z });
         void h;
         break;
