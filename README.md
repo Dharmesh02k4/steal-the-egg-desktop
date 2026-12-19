@@ -80,6 +80,7 @@ Vercel: push the repo and import it (Vite is auto-detected), or `npx vercel --pr
 | `src/shared/bots.js` | Nav-graph bots with jump links; same input commands as players. |
 | `src/engine/transport.js` | PeerJS / BroadcastChannel transport, local Quick Play authority and `?lag` simulation. |
 | `src/engine/createRoom.js`, `roomWorker.js` | v1 room lifecycle (join, tokens, lobby, pause, rate limits) running the v2 match. |
+| `src/client/motion.js`, `tools/anim/` | Animation clips: the retargeting tool and the runtime that blends them. |
 | `src/client/*` | Renderer + post FX, procedural materials, world, lava/sky, characters, FX, camera, input, audio, HUD, session (prediction / interpolation), game controller. |
 | `src/ui/*` | React screens and HUD markup. |
 | `docs/v2-plan.md` | Multiplayer map and the list of files touched. |
@@ -96,8 +97,8 @@ They were captured in a headless software renderer, so they show the High preset
 
 ## Known issues and limits
 - **Hardware coverage.** Geometry budgets and browser flows are checked in software-rendered Chromium. Real device frame times, battery use and thermal throttling still need hardware testing.
-- **Character rendering.** Characters are realistically proportioned skinned humans with painted skin, eyes, hair and cloth. Animation is still procedural (no motion capture), faces do not animate, and hair and cloth are not simulated beyond the cape swing. Nearby characters sample the ground to adjust their feet on stairs and slopes. Large drops and distant characters use the base pose.
-- **Assets.** The game downloads about 4 MiB of art before the first match, including 0.6 MiB for the scenery library. Phones and low-memory devices get the textures at half size. A failed asset request displays a loading error.
+- **Character rendering.** Characters are realistically proportioned skinned humans with painted skin, eyes, hair and cloth. Bodies play blended animation clips (walk, run, sprint, jump, landing, crawl, climb, emotes); the stride rate follows ground speed, and the hips turn toward the direction of travel when strafing or backing up. There are no strafe or backwards run clips, fingers and toes do not move, and faces do not animate. Aiming, carrying and status poses for the arms are still procedural. Nearby characters sample the ground to adjust their feet on stairs and slopes.
+- **Assets.** The game downloads about 4 MiB of art before the first match, including 0.6 MiB for the scenery library and 0.15 MiB of animation. Phones and low-memory devices get the textures at half size. A failed asset request displays a loading error.
 - **Network testing.** The suite simulates 150 ms round-trip latency and online timeouts. Cross-device WebRTC remains unverified in this build.
 - **Bots:** Easy and Normal bots use bridges only. Hard bots also use the stepping stones and sometimes fall in.
 - **Host tab:** online rooms time out inactive connections after 6.4 s. Local Quick Play survives a stalled renderer, although the simulation can keep ticking.

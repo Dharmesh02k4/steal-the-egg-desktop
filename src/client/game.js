@@ -21,7 +21,7 @@ import { createAudio } from './audio.js';
 import { createHud, esc } from './hud.js';
 import { openSession, predict, selfRender, interpolate, selfPlayer } from './session.js';
 import { store, actions, save, loadPrefs, loadLook } from '../ui/store.js';
-import { TEAM_COLORS } from './characterModel.js';
+import { TEAM_COLORS, pose } from './characterModel.js';
 
 const G = CONFIG.arena.ground;
 const TEAM_NAME = { A: 'Obsidian', B: 'Jade' };
@@ -530,6 +530,7 @@ export function mountGame() {
   function frame(now) {
     if (disposed) return;
     raf = requestAnimationFrame(frame);
+    if (window.__egg?.freeze) return;      // tools pose and render the scene themselves
     const dt = clamp((now - last) / 1000, 0, 0.1); last = now; time += dt;
     let views = null;
     if (mode === 'menu') views = menuFrame(dt);
@@ -732,7 +733,7 @@ export function mountGame() {
     raf = requestAnimationFrame(frame);
   });
   addEventListener('pointerdown', () => audio.unlock(), { once: true });
-  window.__egg = { R, S: () => S, store, actions, input, cam, get arena() { return A; }, F, fxEvent, aimDir };
+  window.__egg = { R, S: () => S, store, actions, input, cam, anim: { pose }, get arena() { return A; }, F, fxEvent, aimDir };
 
   return () => {
     disposed = true; cancelAnimationFrame(raf);

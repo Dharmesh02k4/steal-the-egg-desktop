@@ -20,7 +20,9 @@ Update this list after every task.
 
 - [x] Scouting: repo, toolchain, reachable asset sources (details below).
 - [x] Research (partial, cut off by a usage limit): 3 of 6 code maps, character-asset research, clip catalogue, retargeting prototype, renderer probes. The other topics were never run; their questions are in `workflows/`.
-- [ ] Clip-driven character animation (in progress, see "Animation plan").
+- [x] Clip-driven character animation. `tools/anim/build.py` retargets 19 clips straight onto the existing 18-bone skeleton and writes `assets/motion.bin`; `src/client/motion.js` blends them (idle/walk/run/sprint with stride matching, hips turned toward travel for strafe and backpedal, air/fall/landing, crawl, mantle, interact, dizzy, emotes) on top of the old procedural pose, which still supplies arms for aim/carry/tag/status, the cape and foot offsets. `npm test` (33) and `npm run test:render` pass. `node tools/anim-shots.mjs <dir>` renders every state for review.
+  - Not done: full 53-bone skeleton export (fingers, toes, clavicles), strafe/backwards run clips, a dash roll, an emote wheel (clips `cheer, clap, dance, dab, greet` are already in the pack; needs an input and a field in the player frame), facial animation.
+  - Movement tuning in `src/shared/movement.js` was left alone: its numbers are pinned by `test/movement.test.js`.
 - [ ] Dedicated server + Electron desktop shell.
 - [ ] Rendering and world art pass.
 - [ ] Cosmetic physics (ragdolls, props).

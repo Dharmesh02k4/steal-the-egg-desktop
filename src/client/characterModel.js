@@ -1,6 +1,7 @@
 // Realistic people: MakeHuman-derived bodies, clothing and hair share one skinned draw per character.
 import { figure, hasFigure, peopleSkeleton, peopleMaps } from './collection.js';
 import { groundSolid, topAt } from '../shared/collision.js';
+import { animate } from './motion.js';
 import * as THREE from 'three';
 
 const T = THREE, V = T.Vector3, C = T.Color, PI = Math.PI, TAU = PI * 2;
@@ -170,6 +171,7 @@ export function buildCharacter(look, team, role, high = true) {
     arms: [{ u: b.uR, l: b.lR, palm: b.palmR, s: -1 }, { u: b.uL, l: b.lL, palm: b.palmL, s: 1 }],
     legs: [{ thigh: b.thighR, knee: b.kneeR, foot: b.footR, s: -1 }, { thigh: b.thighL, knee: b.kneeL, foot: b.footL, s: 1 }],
   };
+  skinned.userData.rig = rig;
   rig.xray = new T.SkinnedMesh(geo, xrayMaterial(TEAM_COLORS[team]));
   rig.xray.bind(skinned.skeleton, skinned.bindMatrix);
   rig.xray.visible = false; rig.xray.renderOrder = 20; rig.xray.frustumCulled = false;
@@ -194,7 +196,9 @@ const ease = (x) => x * x * (3 - 2 * x);
  * s: { speed, vy, air (0..1), sprint, dash, mantle, stagger, carry, aiming, aimPitch, aimYaw (relative to facing),
  *      act (1 tag, 2 shoot, 3 slam, 4 claw), actAge, stuck, blind, crawl, interact, kneel, landT, emote, menu, gun }
  */
-export function pose(r, s, t, dt) {
+// Clips drive the body when the motion pack is loaded; the procedural pose below supplies arms, cloth and status layers.
+export function pose(r, s, t, dt) { proceduralPose(r, s, t, dt); animate(r, s, t, dt); }
+function proceduralPose(r, s, t, dt) {
   const { base, body, chest, neck, head, arms, legs, eyes, dim: D } = r, K = D.k;
   const speed = s.crawl ? 0 : min(s.speed, 8), move = clamp(speed / 1.75), fast = clamp((speed - 1.7) / 2.4);
   r.air = damp(r.air, s.air || 0, 19, dt);

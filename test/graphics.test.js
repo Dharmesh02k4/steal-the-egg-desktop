@@ -211,3 +211,39 @@ test('the gait follows local velocity and the planted feet adapt to a step', () 
   assert.ok(rig.strideZ < -.98);
   disposeRig(rig);
 });
+
+test('clips drive the legs: strides alternate, speed sets the cadence and backpedalling reverses the cycle', async () => {
+  const { parseMotion } = await import('../src/client/motion.js');
+  const file = await readFile(new URL('../assets/motion.bin', import.meta.url));
+  const pack = parseMotion(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
+  for (const name of ['idle', 'walk', 'run', 'sprint', 'air', 'fall', 'land', 'crawl', 'mantle', 'interact', 'dizzy', 'win', 'lose', 'power']) assert.ok(pack.clips[name], name);
+  assert.ok(pack.clips.run.speed > 4 && pack.clips.sprint.speed > pack.clips.run.speed);
+  const rig = buildCharacter({}, 'A', 0, false), foot = new THREE.Vector3(), seen = [];
+  const stride = (state, frames) => {
+    let turns = 0, last = rig.phase;
+    for (let i = 0; i < frames; i++) {
+      pose(rig, { actAge: 1, ...state }, i / 60, 1 / 60);
+      if (rig.phase < last) turns++;
+      last = rig.phase;
+      rig.mesh.updateMatrixWorld(true);
+      seen.push(rig.legs[1].foot.getWorldPosition(foot).z - rig.legs[0].foot.getWorldPosition(new THREE.Vector3()).z);
+    }
+    return turns;
+  };
+  seen.length = 0;
+  const run = stride({ speed: 4.5, forward: 4.5 }, 240);
+  assert.ok(Math.max(...seen) > .35 && Math.min(...seen) < -.35, 'feet pass each other in a run');
+  for (const b of rig.mesh.skeleton.bones) assert.ok(Math.abs(b.quaternion.length() - 1) < 1e-3, b.name);
+  const sprint = stride({ speed: 7.5, forward: 7.5, sprint: true }, 240);
+  assert.ok(run >= 2 && sprint > run, 'faster travel takes more strides per second');
+  stride({ speed: 4.5, forward: -4.5 }, 60);
+  assert.equal(rig.mo.back, true);
+  assert.ok(Math.abs(rig.mo.dir) < .2, 'backpedalling keeps the hips square');
+  stride({ speed: 4.5, forward: 0, lateral: 4.5 }, 60);
+  assert.ok(rig.mo.dir > 1.2, 'a strafe turns the legs toward the travel direction');
+  stride({ speed: 0 }, 90);
+  rig.mesh.updateMatrixWorld(true);
+  const left = rig.legs[1].foot.getWorldPosition(new THREE.Vector3()), right = rig.legs[0].foot.getWorldPosition(new THREE.Vector3());
+  assert.ok(Math.abs(left.y - rig.dim.ankle) < .04 && Math.abs(right.y - rig.dim.ankle) < .04, 'idle stands on the ground');
+  disposeRig(rig);
+});
