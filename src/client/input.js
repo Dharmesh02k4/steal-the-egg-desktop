@@ -1,4 +1,4 @@
-// Desktop (pointer lock, WASD) and touch (stick, look pad, buttons) → one input state.
+// Desktop (pointer lock, WASD), touch (stick, look pad, buttons) and gamepad → one input state.
 import { BTN } from '../shared/protocol.js';
 
 export const DEFAULT_KEYS = {
@@ -103,13 +103,51 @@ export function createInput(canvas, cam, opts) {
   };
   on(window, 'touchend', end, { passive: true }); on(window, 'touchcancel', I.reset, { passive: true });
 
+  // ---- gamepad (standard mapping) ----
+  // Left stick moves, right stick looks. A jump, B dash, X interact, Y toss, RT fire, LT aim, LB slam, RB next gun,
+  // R3 claw, L3 sprint toggle, D-pad up ping, D-pad left/right guns, Back scores, Start pause.
+  const dead = (v) => { const a = Math.abs(v || 0); return a < .16 ? 0 : Math.sign(v) * (a - .16) / .84; };
+  const pad = { x: 0, y: 0, bits: 0, prev: 0, device: null };
+  I.pad = pad;
+  I.gamepad = (dt) => {
+    const g = [...(navigator.getGamepads?.() || [])].find((p) => p?.connected && p.mapping === 'standard');
+    pad.device = g || null;
+    if (!g) { pad.x = pad.y = pad.bits = pad.prev = 0; return; }
+    let bits = 0;
+    for (let i = 0; i < 16; i++) if (g.buttons[i]?.pressed || g.buttons[i]?.value > .4) bits |= 1 << i;
+    const down = bits & ~pad.prev, up = pad.prev & ~bits;
+    pad.prev = bits;
+    if (down & (1 << 9)) opts.onPause?.();
+    if (!I.enabled) { pad.x = pad.y = pad.bits = 0; return; }
+    pad.bits = bits; pad.x = dead(g.axes[0]); pad.y = -dead(g.axes[1]);
+    const rx = dead(g.axes[2]), ry = dead(g.axes[3]);
+    if (rx || ry) cam.look(rx * Math.abs(rx) * 1250 * dt, ry * Math.abs(ry) * 850 * dt, opts.sens(), opts.invert());
+    if ((down || rx || ry || pad.x || pad.y) && !I.locked && !I.touch) opts.onLock?.(true);      // hide the click-to-play prompt
+    if (down & 1) I.pressed |= BTN.JUMP;
+    if (down & 2) I.pressed |= BTN.DASH;
+    if (down & 8) I.pressed |= BTN.TOSS;
+    if (down & 16) I.pressed |= BTN.SLAM;
+    if (down & 128) I.pressed |= BTN.FIRE;
+    if (down & (1 << 11)) I.pressed |= BTN.CLAW | BTN.NET;
+    if (down & (1 << 12)) I.pressed |= BTN.PING;
+    if (down & (1 << 10)) I.sprintToggle = !I.sprintToggle;
+    if (down & (32 | (1 << 15))) I.weapon = (I.weapon + 1) % 3;
+    if (down & (1 << 14)) I.weapon = (I.weapon + 2) % 3;
+    if ((down | up) & (1 << 8)) opts.onKey?.('Tab', !!(down & (1 << 8)));
+    if (Math.hypot(pad.x, pad.y) < .1 && !I.joy.id && !I.keys.size) I.sprintToggle = I.touch ? I.sprintToggle : false;
+  };
+  // Controller rumble for hits, slams and hard landings. k: 0..1.
+  I.rumble = (k, ms = 180) => {
+    try { pad.device?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, k), weakMagnitude: Math.min(1, k * .6) })?.catch?.(() => {}); } catch { /* unsupported */ }
+  };
+
   // Sample the current input into a command (camera-relative stick + buttons).
   I.sample = (cmd, consume = true) => {
     const k = K(), key = (c) => I.keys.has(c);
     let mx = 0, my = 0, b = 0;
     if (I.enabled) {
-      mx = (key(k.right) ? 1 : 0) - (key(k.left) ? 1 : 0) + I.joy.x;
-      my = (key(k.forward) ? 1 : 0) - (key(k.back) ? 1 : 0) + I.joy.y;
+      mx = (key(k.right) ? 1 : 0) - (key(k.left) ? 1 : 0) + I.joy.x + pad.x;
+      my = (key(k.forward) ? 1 : 0) - (key(k.back) ? 1 : 0) + I.joy.y + pad.y;
       const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
       if (key(k.jump)) b |= BTN.JUMP;
       if (key(k.sprint) || key('ShiftRight') || I.sprintToggle || Math.hypot(I.joy.x, I.joy.y) > 0.92) b |= BTN.SPRINT;
@@ -123,6 +161,16 @@ export function createInput(canvas, cam, opts) {
       if (key(k.reload)) b |= BTN.RELOAD;
       if (key(k.slam)) b |= BTN.SLAM;
       if (key(k.claw)) b |= BTN.CLAW | BTN.NET;
+      const g = pad.bits;
+      if (g & 1) b |= BTN.JUMP;
+      if (g & 2) b |= BTN.DASH;
+      if (g & 4) b |= BTN.INTERACT;
+      if (g & 8) b |= BTN.TOSS;
+      if (g & 16) b |= BTN.SLAM;
+      if (g & 64) b |= BTN.AIM;
+      if (g & 128) b |= BTN.FIRE;
+      if (g & (1 << 11)) b |= BTN.CLAW | BTN.NET;
+      if (Math.hypot(pad.x, pad.y) > .92) b |= BTN.SPRINT;
       b |= (I.tb | I.pressed) & ~BTN.SPRINT;
     }
     if (consume) I.pressed = 0;

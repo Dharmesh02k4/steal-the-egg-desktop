@@ -24,7 +24,8 @@ Update this list after every task.
   - Not done: full 53-bone skeleton export (fingers, toes, clavicles), strafe/backwards run clips, a dash roll, an emote wheel (clips `cheer, clap, dance, dab, greet` are already in the pack; needs an input and a field in the player frame), facial animation.
   - Movement tuning in `src/shared/movement.js` was left alone: its numbers are pinned by `test/movement.test.js`.
 - [x] Dedicated server (`server/index.js`, `test/server.test.js`, `Dockerfile`) and Electron shell (`desktop/`, `npm run dist:win` builds `release/win-unpacked` on Linux). See `docs/desktop-and-server.md`.
-  - Not done: gamepad input (needed for Steam Deck), steamworks.js integration beyond the guarded hook in `desktop/main.js`, app icon, code signing, matchmaking/quick-play queue on the server, in-game UI for choosing a server.
+  - Gamepad: `src/client/input.js` (`I.gamepad(dt)`, `I.rumble`), standard mapping, verified with a simulated pad in Chromium. Menus are not navigable by controller.
+  - Not done: steamworks.js integration beyond the guarded hook in `desktop/main.js`, app icon, code signing, matchmaking/quick-play queue on the server, in-game UI for choosing a server.
 - [ ] Rendering and world art pass.
 - [ ] Cosmetic physics (ragdolls, props).
 - [ ] Verification pass, docs, credits.

@@ -53,4 +53,4 @@ Not set up in this repository; these are the remaining steps.
 
 1. `npm install steamworks.js`. The shell loads it only when it is installed and `STEAM_APP_ID` (or `steamAppId` in `desktop.json`) is set, then enables the overlay. Use app id `480` for testing with the Steam client running.
 2. Upload `release/win-unpacked` as the Windows depot with SteamPipe (`steamcmd +run_app_build app_build.vdf`), launch option `Steal the Egg.exe`.
-3. Steam Deck needs controller support, which the game does not have yet.
+3. Steam Deck: gameplay works on a controller (see the README), but the menus do not take controller input yet. Add menu navigation or ship a Steam Input layout that maps the right trackpad to the mouse.

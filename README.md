@@ -37,6 +37,8 @@ Desktop: **WASD** move · **mouse** look (click to lock) · **Space** jump (hold
 **LMB** fire/tag · **RMB** aim · **1/2/3** or wheel guns · **F** interact · **G** toss egg · **Q** slam · **E** claw · **Z** ping ·
 **C** swap shoulder · **Tab** scores · **Esc** menu. Jump forward into ledges to mantle.
 
+Controller (standard layout): left stick move (push fully to sprint) · right stick look · **A** jump · **B** dash · **X** interact · **Y** toss egg · **RT** fire/tag · **LT** aim · **LB** slam · **RB** or D-pad left/right guns · **R3** claw · **L3** sprint toggle · D-pad up ping · **Back** scores · **Start** pause. Hits, slams and hard landings rumble. Menus still need a mouse or touch.
+
 Mobile: left stick, drag the right side to look, on-screen Fire / Jump / Dash / Use / Toss / Run, gun wheel, Slam and Claw as Hunter.
 
 ## Run locally

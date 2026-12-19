@@ -100,11 +100,13 @@ export function mountGame() {
   const input = createInput(canvas, cam, {
     keys: () => DEFAULT_KEYS, sens: () => prefs.sens, invert: () => prefs.invert,
     onLock: (l) => store.set({ locked: l }),
+    onPause: () => { if (mode !== 'match') return; const o = store.get().overlay; if (!o) actions.overlay('pause'); else if (o === 'pause') actions.overlay(null); },
     onKey: (code, down) => {
       if (code === 'Tab') store.set({ scoreboard: down });
       if (code === 'Escape' && down && S && mode === 'match') { /* pointer lock exit also opens the menu */ }
     },
   });
+  { const shake = cam.addShake; cam.addShake = (k) => { shake(k); input.rumble(k); }; }
   addEventListener('keydown', onEsc);
   function onEsc(e) {
     if (e.code !== 'Escape') return;
@@ -532,6 +534,7 @@ export function mountGame() {
     raf = requestAnimationFrame(frame);
     if (window.__egg?.freeze) return;      // tools pose and render the scene themselves
     const dt = clamp((now - last) / 1000, 0, 0.1); last = now; time += dt;
+    input.gamepad(dt);
     let views = null;
     if (mode === 'menu') views = menuFrame(dt);
     else if (mode === 'lobby') views = lobbyFrame(dt);
