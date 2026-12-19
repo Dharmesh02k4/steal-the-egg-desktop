@@ -1,0 +1,29 @@
+# Builds the Windows desktop app. Run it by hand from the Actions tab, or push a tag such as v2.1.0.
+name: Desktop build
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist:win
+        env:
+          VITE_SERVER_URL: ${{ vars.EGG_SERVER_URL }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: steal-the-egg-windows
+          path: |
+            release/win-unpacked
+            release/*.exe
+          if-no-files-found: error
