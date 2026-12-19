@@ -9,7 +9,7 @@ import { ROLE, LIFE, EGG, PHASE, FX, BTN } from '../shared/protocol.js';
 import { aimDir, clamp, wrap, mix } from '../shared/math.js';
 import { defaultQuality } from './renderBudget.js';
 import { createRenderer } from './renderer.js';
-import { bakeTextures, worldUniforms } from './materials.js';
+import { bakeTextures, applyScans, worldUniforms } from './materials.js';
 import { habitats } from './biomes.js';
 import { buildWorld, updateWorld } from './world.js';
 import { skyEnvironment, skyUniforms, HAZE } from './lavaSky.js';
@@ -49,6 +49,7 @@ export function mountGame() {
   let A = arena(prefs.arenaId), world = collisionWorld(A.spec.id);
   store.set({ loading: 'Forging the caldera…' });
   const tex = bakeTextures(R.renderer, R.preset.texture);
+  if (R.preset.texture >= 1024) applyScans(tex);
   let W = buildWorld(R, tex, A);
   // ---- lighting: low sun through ash haze, sky light from the environment map, lava light from below ----
   const sunDir = new THREE.Vector3(-0.62, 0.46, -0.64).normalize();

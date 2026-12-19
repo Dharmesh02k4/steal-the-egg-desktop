@@ -1,5 +1,5 @@
-// Procedural PBR textures baked on the GPU at load, sampled triplanar by patched
-// MeshStandardMaterials. No downloaded textures: every surface is generated here.
+// PBR textures sampled triplanar by patched MeshStandardMaterials. Every surface is generated on the
+// GPU at load; High and Ultra swap rock, stone block and timber for photo-scanned sets in the same layout.
 import * as THREE from 'three';
 
 const BAKE_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
@@ -123,6 +123,36 @@ export function bakeTextures(renderer, size) {
   renderer.setRenderTarget(prev);
   mat.dispose(); quad.geometry.dispose();
   return out;
+}
+
+// Photo-scanned replacements packed by tools/terrain.py: A = albedo + occlusion, N = normal xy + roughness + height.
+const scanUrls = {
+  rockA: new URL('../../assets/terrain/rockA.webp', import.meta.url), rockN: new URL('../../assets/terrain/rockN.webp', import.meta.url),
+  brickA: new URL('../../assets/terrain/brickA.webp', import.meta.url), brickN: new URL('../../assets/terrain/brickN.webp', import.meta.url),
+  woodA: new URL('../../assets/terrain/woodA.webp', import.meta.url), woodN: new URL('../../assets/terrain/woodN.webp', import.meta.url),
+};
+let scans = null;
+export async function loadScans() {
+  try {
+    const entries = await Promise.all(Object.entries(scanUrls).map(async ([name, href]) => {
+      const response = await fetch(href);
+      if (!response.ok) throw new Error('Terrain texture HTTP ' + response.status);
+      return [name, await createImageBitmap(await response.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })];
+    }));
+    scans = Object.fromEntries(entries);
+  } catch (e) { console.warn('Scanned terrain textures unavailable, using generated ones.', e); scans = null; }
+}
+// Replace the generated sets in place. Call before any surfaceMaterial is created.
+export function applyScans(tex) {
+  if (!scans) return false;
+  for (const [name, bitmap] of Object.entries(scans)) {
+    const t = new THREE.Texture(bitmap);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.flipY = false; t.premultiplyAlpha = false;
+    t.colorSpace = name.endsWith('A') ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
+    tex[name] = t;
+  }
+  return true;
 }
 
 // Shared uniforms (lava level, glow, time) so the whole world reacts to the Eruption.

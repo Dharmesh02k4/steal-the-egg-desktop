@@ -19,6 +19,7 @@ Honest scope note to pass on: a literal match for a multi-thousand-person AAA pr
 Update this list after every task.
 
 - [x] Scouting: repo, toolchain, reachable asset sources (details below).
+- [x] Verification after each task: `npm test` (35), `npm run build`, `npm run test:render`, `npm run test:rooms`, `npm run test:desktop` all pass in headless software rendering. No independent code review was done and nothing was run on a real GPU.
 - [x] Research (partial, cut off by a usage limit): 3 of 6 code maps, character-asset research, clip catalogue, retargeting prototype, renderer probes. The other topics were never run; their questions are in `workflows/`.
 - [x] Clip-driven character animation. `tools/anim/build.py` retargets 19 clips straight onto the existing 18-bone skeleton and writes `assets/motion.bin`; `src/client/motion.js` blends them (idle/walk/run/sprint with stride matching, hips turned toward travel for strafe and backpedal, air/fall/landing, crawl, mantle, interact, dizzy, emotes) on top of the old procedural pose, which still supplies arms for aim/carry/tag/status, the cape and foot offsets. `npm test` (33) and `npm run test:render` pass. `node tools/anim-shots.mjs <dir>` renders every state for review.
   - Not done: full 53-bone skeleton export (fingers, toes, clavicles), strafe/backwards run clips, a dash roll, an emote wheel (clips `cheer, clap, dance, dab, greet` are already in the pack; needs an input and a field in the player frame), facial animation.
@@ -29,7 +30,8 @@ Update this list after every task.
 - [ ] Rendering and world art pass. Done so far in `src/client/renderer.js` + `CONFIG.graphics`: 4x MSAA and sun shafts on High/Ultra, sharpening on Medium and up. Not done: three 0.187 upgrade, cascaded shadows, atmosphere/volumetric clouds (working prototype in `spike/render-probe/main.js`), denser vegetation, PBR textures for terrain, skin/eye/hair shading for characters (sources in `research/assets-characters.md`).
 - [x] Ragdolls: `src/client/ragdoll.js` (Verlet joints and sticks, no dependency), started in `src/client/players.js` when a player becomes RESPAWNING or ELIMINATED. Flat floor only. Not done: collision with the arena, physical props and debris, cloth; Rapier was not added.
 - [ ] Verification pass, docs, credits.
-- [ ] Ask the owner to allow the blocked asset sites, then a photoscanned texture pass.
+- [x] The owner allowed `dl.polyhaven.org, api.polyhaven.com, ambientcg.com, quaternius.com, kenney.nl` on the Default environment. First scan pass done: `tools/terrain.py` packs three Poly Haven sets into `assets/terrain/`, `applyScans()` in `src/client/materials.js` swaps them in on High/Ultra.
+  - Next with these sites: HDRI skies for image-based lighting, scanned rock and plant models from Poly Haven to replace the low-poly scenery in `grove.glb`, PBR fabric/leather for clothing, per-arena texture sets (snow, sand, ice) instead of one set tinted twelve ways.
 
 ## Verified environment facts (2026-12-18)
 

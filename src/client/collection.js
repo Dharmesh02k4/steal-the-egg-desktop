@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { loadMotion } from './motion.js';
+import { loadScans } from './materials.js';
 
 const url = new URL('../../assets/caldera.glb', import.meta.url);
 
@@ -14,7 +15,8 @@ export async function parseGrove(buffer) {
 export async function loadCollection() {
   // Phones and low-memory laptops take the character atlas at half resolution.
   const small = matchMedia('(pointer: coarse)').matches || navigator.deviceMemory <= 4;
-  const [response, grove] = await Promise.all([fetch(url), fetch(groveUrl), loadPeople(small ? 1024 : 0)]);
+  // Scanned terrain textures are 3.5 MiB and only the High and Ultra presets use them.
+  const [response, grove] = await Promise.all([fetch(url), fetch(groveUrl), loadPeople(small ? 1024 : 0), small ? null : loadScans()]);
   if (!response.ok) throw new Error('Caldera collection HTTP ' + response.status);
   if (!grove.ok) throw new Error('Grove collection HTTP ' + grove.status);
   await Promise.all([response.arrayBuffer().then(parseCollection), grove.arrayBuffer().then(parseGrove)]);
