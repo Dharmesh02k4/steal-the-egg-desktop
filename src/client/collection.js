@@ -1,6 +1,7 @@
 // One Blender export, shared between the rig builder, props and equipment.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loadMotion } from './motion.js';
 
 const url = new URL('../../assets/caldera.glb', import.meta.url);
 
@@ -59,7 +60,7 @@ async function texture(href, srgb, size) {
 export async function loadPeople(size) {
   const response = await fetch(peopleUrl);
   if (!response.ok) throw new Error('Character collection HTTP ' + response.status);
-  const [, albedo, detail] = await Promise.all([parsePeople(await response.arrayBuffer()), texture(albedoUrl, true, size), texture(detailUrl, false, size)]);
+  const [, albedo, detail] = await Promise.all([parsePeople(await response.arrayBuffer()), texture(albedoUrl, true, size), texture(detailUrl, false, size), loadMotion()]);
   maps = { albedo, detail };
 }
 

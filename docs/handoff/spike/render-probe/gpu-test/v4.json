@@ -1,0 +1,6 @@
+[
+ ["G1 bundled SwiftShader ICD via VK_DRIVER_FILES", "/opt/pw-browsers/chromium_headless_shell", ["--enable-unsafe-webgpu", "--use-angle=vulkan", "--enable-features=Vulkan", "--disable-vulkan-surface"], {"CHROMIUM_WEBGL_RENDERER": "swiftshader", "VK_DRIVER_FILES": "/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/vk_swiftshader_icd.json"}],
+ ["G2 bundled SwiftShader ICD via VK_ICD_FILENAMES", "/opt/pw-browsers/chromium_headless_shell", ["--enable-unsafe-webgpu", "--use-angle=vulkan", "--enable-features=Vulkan", "--disable-vulkan-surface"], {"CHROMIUM_WEBGL_RENDERER": "swiftshader", "VK_ICD_FILENAMES": "/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/vk_swiftshader_icd.json"}],
+ ["G3 lavapipe ICD direct, GPU compositing on", "/opt/pw-browsers/chromium_headless_shell", ["--enable-unsafe-webgpu", "--use-angle=vulkan", "--enable-features=Vulkan", "--disable-vulkan-surface", "--ignore-gpu-blocklist"], {"CHROMIUM_WEBGL_RENDERER": "swiftshader", "VK_DRIVER_FILES": "/opt/lavapipe/lvp_icd.json"}],
+ ["G4 use-vulkan=swiftshader no env", "/opt/pw-browsers/chromium_headless_shell", ["--enable-unsafe-webgpu", "--use-angle=vulkan", "--use-vulkan=swiftshader", "--enable-features=Vulkan", "--disable-vulkan-surface"], {"CHROMIUM_WEBGL_RENDERER": "swiftshader"}]
+]

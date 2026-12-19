@@ -21,7 +21,7 @@ import { createAudio } from './audio.js';
 import { createHud, esc } from './hud.js';
 import { openSession, predict, selfRender, interpolate, selfPlayer } from './session.js';
 import { store, actions, save, loadPrefs, loadLook } from '../ui/store.js';
-import { TEAM_COLORS } from './characterModel.js';
+import { TEAM_COLORS, pose } from './characterModel.js';
 
 const G = CONFIG.arena.ground;
 const TEAM_NAME = { A: 'Obsidian', B: 'Jade' };
@@ -100,11 +100,13 @@ export function mountGame() {
   const input = createInput(canvas, cam, {
     keys: () => DEFAULT_KEYS, sens: () => prefs.sens, invert: () => prefs.invert,
     onLock: (l) => store.set({ locked: l }),
+    onPause: () => { if (mode !== 'match') return; const o = store.get().overlay; if (!o) actions.overlay('pause'); else if (o === 'pause') actions.overlay(null); },
     onKey: (code, down) => {
       if (code === 'Tab') store.set({ scoreboard: down });
       if (code === 'Escape' && down && S && mode === 'match') { /* pointer lock exit also opens the menu */ }
     },
   });
+  { const shake = cam.addShake; cam.addShake = (k) => { shake(k); input.rumble(k); }; }
   addEventListener('keydown', onEsc);
   function onEsc(e) {
     if (e.code !== 'Escape') return;
@@ -530,7 +532,9 @@ export function mountGame() {
   function frame(now) {
     if (disposed) return;
     raf = requestAnimationFrame(frame);
+    if (window.__egg?.freeze) return;      // tools pose and render the scene themselves
     const dt = clamp((now - last) / 1000, 0, 0.1); last = now; time += dt;
+    input.gamepad(dt);
     let views = null;
     if (mode === 'menu') views = menuFrame(dt);
     else if (mode === 'lobby') views = lobbyFrame(dt);
@@ -732,7 +736,7 @@ export function mountGame() {
     raf = requestAnimationFrame(frame);
   });
   addEventListener('pointerdown', () => audio.unlock(), { once: true });
-  window.__egg = { R, S: () => S, store, actions, input, cam, get arena() { return A; }, F, fxEvent, aimDir };
+  window.__egg = { R, S: () => S, store, actions, input, cam, anim: { pose }, get arena() { return A; }, F, fxEvent, aimDir };
 
   return () => {
     disposed = true; cancelAnimationFrame(raf);

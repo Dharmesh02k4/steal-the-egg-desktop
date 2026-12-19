@@ -1,0 +1,32 @@
+<!doctype html><meta charset=utf-8><title>compute</title><style>html,body{margin:0;background:#000}</style>
+<script type="importmap">{"imports":{"three":"/three/build/three.webgpu.js","three/webgpu":"/three/build/three.webgpu.js","three/tsl":"/three/build/three.tsl.js","three/addons/":"/three/examples/jsm/"}}</script>
+<canvas id=c></canvas>
+<script type=module>
+import * as THREE from 'three/webgpu';
+import { Fn, instancedArray, instanceIndex, hash, vec3, float, uniform, deltaTime, If } from 'three/tsl';
+const P = new URLSearchParams(location.search), force = P.get('backend') === 'webgl', N = +P.get('n') || 20000, W = 640, H = 360;
+const out = { mode: 'compute/' + (force ? 'forceWebGL' : 'auto'), n: N };
+try {
+  const renderer = new THREE.WebGPURenderer({ canvas: document.getElementById('c'), forceWebGL: force }); renderer.setPixelRatio(1); renderer.setSize(W, H);
+  await renderer.init(); const be = renderer.backend; out.backend = be.isWebGPUBackend ? 'webgpu' : 'webgl2';
+  const pos = instancedArray(N, 'vec3'), vel = instancedArray(N, 'vec3');
+  const init = Fn(() => { const p = pos.element(instanceIndex), v = vel.element(instanceIndex);
+    p.assign(vec3(hash(instanceIndex).sub(.5).mul(6), hash(instanceIndex.add(7)).mul(3), hash(instanceIndex.add(13)).sub(.5).mul(6)));
+    v.assign(vec3(0, hash(instanceIndex.add(3)).mul(2), 0)); })().compute(N);
+  const gravity = uniform(-9.8);
+  const update = Fn(() => { const p = pos.element(instanceIndex), v = vel.element(instanceIndex);
+    v.y.addAssign(gravity.mul(1 / 60)); p.addAssign(v.mul(1 / 60));
+    If(p.y.lessThan(0), () => { p.y.assign(0); v.y.assign(v.y.negate().mul(.6)); }); })().compute(N);
+  const mat = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  mat.positionNode = pos.toAttribute(); mat.colorNode = vec3(1, .5, .2); mat.scaleNode = float(.06);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat); mesh.count = N; mesh.frustumCulled = false;
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, W / H, .1, 100); cam.position.set(0, 2, 7); cam.lookAt(0, 1, 0); scene.add(mesh);
+  renderer.compute(init);
+  const t = [];
+  for (let i = 0; i < 20; i++) { await new Promise(requestAnimationFrame); const s = performance.now(); renderer.compute(update); renderer.render(scene, cam);
+    if (be.isWebGPUBackend) await be.device.queue.onSubmittedWorkDone(); else { const gl = be.gl, px = new Uint8Array(4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+    if (i > 4) t.push(performance.now() - s); }
+  t.sort((a, b) => a - b); out.medianMs = +t[t.length >> 1].toFixed(1); out.ok = true;
+} catch (e) { out.error = String(e && e.stack || e).slice(0, 900); }
+window.__result = out;
+</script>

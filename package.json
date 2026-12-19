@@ -9,7 +9,12 @@
     "preview": "vite preview",
     "test": "node --test",
     "test:rooms": "node tools/check-rooms.mjs",
-    "test:render": "node tools/check-render.mjs"
+    "test:render": "node tools/check-render.mjs",
+    "server": "node server/index.js",
+    "desktop": "npm run build && electron .",
+    "dist:win": "npm run build && electron-builder --win --x64",
+    "dist:linux": "npm run build && electron-builder --linux --x64",
+    "test:desktop": "node tools/check-desktop.mjs"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.3.1",
@@ -20,11 +25,48 @@
     "postprocessing": "^6.39.6",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "three": "^0.180.0"
+    "three": "^0.180.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "playwright": "^1.62.1",
     "vite": "^5.4.0"
+  },
+  "main": "desktop/main.js",
+  "description": "Steal the Egg: Caldera Heist",
+  "author": "Steal the Egg",
+  "build": {
+    "appId": "com.stealtheegg.game",
+    "productName": "Steal the Egg",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "desktop/**",
+      "package.json",
+      "!node_modules/**"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        "nsis",
+        "dir"
+      ]
+    },
+    "linux": {
+      "target": [
+        "dir",
+        "AppImage"
+      ],
+      "category": "Game"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
   }
 }

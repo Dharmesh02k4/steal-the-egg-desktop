@@ -37,6 +37,8 @@ Desktop: **WASD** move · **mouse** look (click to lock) · **Space** jump (hold
 **LMB** fire/tag · **RMB** aim · **1/2/3** or wheel guns · **F** interact · **G** toss egg · **Q** slam · **E** claw · **Z** ping ·
 **C** swap shoulder · **Tab** scores · **Esc** menu. Jump forward into ledges to mantle.
 
+Controller (standard layout): left stick move (push fully to sprint) · right stick look · **A** jump · **B** dash · **X** interact · **Y** toss egg · **RT** fire/tag · **LT** aim · **LB** slam · **RB** or D-pad left/right guns · **R3** claw · **L3** sprint toggle · D-pad up ping · **Back** scores · **Start** pause. Hits, slams and hard landings rumble. Menus still need a mouse or touch.
+
 Mobile: left stick, drag the right side to look, on-screen Fire / Jump / Dash / Use / Toss / Run, gun wheel, Slam and Claw as Hunter.
 
 ## Run locally
@@ -70,6 +72,10 @@ npm run preview
 Vercel: push the repo and import it (Vite is auto-detected), or `npx vercel --prod`. Multiplayer is peer-to-peer
 (PeerJS, same as v1): the host's tab runs the room in a Web Worker, so no game server is needed. Keep the host tab open.
 
+## Desktop app and dedicated server
+
+`npm run desktop` runs the game in an Electron window and `npm run dist:win` builds the Windows folder for Steam. `npm run server` starts a dedicated server that hosts rooms instead of a player's browser tab. [Setup, configuration and the remaining Steam steps](docs/desktop-and-server.md).
+
 ## Code map
 | Path | What |
 |---|---|
@@ -79,7 +85,9 @@ Vercel: push the repo and import it (Vite is auto-detected), or `npx vercel --pr
 | `src/shared/match.js` | Authoritative match: phases, eggs, weapons, status effects, zones, extraction, hazards, scoring. |
 | `src/shared/bots.js` | Nav-graph bots with jump links; same input commands as players. |
 | `src/engine/transport.js` | PeerJS / BroadcastChannel transport, local Quick Play authority and `?lag` simulation. |
+| `server/index.js`, `desktop/` | Dedicated WebSocket server and the Electron shell. |
 | `src/engine/createRoom.js`, `roomWorker.js` | v1 room lifecycle (join, tokens, lobby, pause, rate limits) running the v2 match. |
+| `src/client/motion.js`, `tools/anim/` | Animation clips: the retargeting tool and the runtime that blends them. |
 | `src/client/*` | Renderer + post FX, procedural materials, world, lava/sky, characters, FX, camera, input, audio, HUD, session (prediction / interpolation), game controller. |
 | `src/ui/*` | React screens and HUD markup. |
 | `docs/v2-plan.md` | Multiplayer map and the list of files touched. |
@@ -96,8 +104,8 @@ They were captured in a headless software renderer, so they show the High preset
 
 ## Known issues and limits
 - **Hardware coverage.** Geometry budgets and browser flows are checked in software-rendered Chromium. Real device frame times, battery use and thermal throttling still need hardware testing.
-- **Character rendering.** Characters are realistically proportioned skinned humans with painted skin, eyes, hair and cloth. Animation is still procedural (no motion capture), faces do not animate, and hair and cloth are not simulated beyond the cape swing. Nearby characters sample the ground to adjust their feet on stairs and slopes. Large drops and distant characters use the base pose.
-- **Assets.** The game downloads about 4 MiB of art before the first match, including 0.6 MiB for the scenery library. Phones and low-memory devices get the textures at half size. A failed asset request displays a loading error.
+- **Character rendering.** Characters are realistically proportioned skinned humans with painted skin, eyes, hair and cloth. Bodies play blended animation clips (walk, run, sprint, jump, landing, crawl, climb, emotes); the stride rate follows ground speed, and the hips turn toward the direction of travel when strafing or backing up. There are no strafe or backwards run clips, fingers and toes do not move, and faces do not animate. Aiming, carrying and status poses for the arms are still procedural. Nearby characters sample the ground to adjust their feet on stairs and slopes.
+- **Assets.** The game downloads about 4 MiB of art before the first match, including 0.6 MiB for the scenery library and 0.15 MiB of animation. Phones and low-memory devices get the textures at half size. A failed asset request displays a loading error.
 - **Network testing.** The suite simulates 150 ms round-trip latency and online timeouts. Cross-device WebRTC remains unverified in this build.
 - **Bots:** Easy and Normal bots use bridges only. Hard bots also use the stepping stones and sometimes fall in.
 - **Host tab:** online rooms time out inactive connections after 6.4 s. Local Quick Play survives a stalled renderer, although the simulation can keep ticking.
