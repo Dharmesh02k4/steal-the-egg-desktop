@@ -5,6 +5,7 @@ import {
   LUT3DEffect, LookupTexture, NoiseEffect, VignetteEffect, DepthOfFieldEffect, BlendFunction, Effect, EffectAttribute,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import { GodraysPass } from 'three-good-godrays';
 import { pixelRatio, resolutionController } from './renderBudget.js';
 import { CONFIG } from '../shared/game.config.ts';
 
@@ -71,6 +72,21 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   }
 }
 
+// Contrast-adaptive sharpening as the last step: restores the detail lost to resolution scaling and
+// bloom without ringing, because the result is clamped to the range of the neighbouring pixels.
+class SharpenEffect extends Effect {
+  constructor(amount) {
+    super('SharpenEffect', `uniform float amount;
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  vec3 c = inputColor.rgb;
+  vec3 n = texture2D(inputBuffer, uv + vec2(0., texelSize.y)).rgb, s = texture2D(inputBuffer, uv - vec2(0., texelSize.y)).rgb;
+  vec3 e = texture2D(inputBuffer, uv + vec2(texelSize.x, 0.)).rgb, w = texture2D(inputBuffer, uv - vec2(texelSize.x, 0.)).rgb;
+  vec3 lo = min(c, min(min(n, s), min(e, w))), hi = max(c, max(max(n, s), max(e, w)));
+  outputColor = vec4(clamp(c + (c * 4. - n - s - e - w) * amount, lo, hi), inputColor.a);
+}`, { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map([['amount', new THREE.Uniform(amount)]]) });
+  }
+}
+
 // Neutral filmic grade: a gentle contrast curve, slightly reduced saturation
 // and only a trace of warmth in the highlights. No colour cast in the shadows.
 function gradingLUT() {
@@ -113,8 +129,16 @@ export function createRenderer(canvas) {
     status.uniforms.get('uHaze').value = q.haze ? 1 : 0;
     R.status = status;
     R.composer?.dispose();
-    const composer = new EffectComposer(renderer, { frameBufferType: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType });
+    // Multisampling resolves geometry edges before any post effect sees them; SMAA is the fallback.
+    const samples = q.msaa && hdr ? Math.min(q.msaa, renderer.capabilities.maxSamples || 0) : 0;
+    const composer = new EffectComposer(renderer, { frameBufferType: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, multisampling: samples });
     composer.addPass(new RenderPass(scene, camera));
+    R.godrays = null;
+    if (q.godrays && hdr && R.sun?.castShadow) {
+      // Shafts of sunlight through the scenery, marched against the sun's own shadow map.
+      R.godrays = new GodraysPass(R.sun, camera, { density: .0045, maxDensity: .38, distanceAttenuation: 1.6, edgeStrength: 2, edgeRadius: 2, color: R.sun.color, raymarchSteps: R.quality === 'ultra' ? 64 : 40, blur: true, gammaCorrection: false });
+      composer.addPass(R.godrays);
+    }
     if (q.ao && hdr) {
       const ao = new N8AOPostPass(scene, camera, innerWidth, innerHeight);
       Object.assign(ao.configuration, { aoRadius: 1.9, distanceFalloff: 0.8, intensity: 2.6, color: new THREE.Color(0x050403), halfRes: R.quality !== 'ultra', gammaCorrection: false });
@@ -148,7 +172,8 @@ export function createRenderer(canvas) {
     effects.push(new VignetteEffect({ darkness: 0.36, offset: 0.34 }));
     if (q.lod >= 2) { const n = new NoiseEffect({ premultiply: true }); n.blendMode.opacity.value = 0.022; effects.push(n); }
     composer.addPass(new EffectPass(camera, ...effects));
-    if (q.smaa) composer.addPass(new EffectPass(camera, new SMAAEffect()));
+    if (q.smaa && !samples) composer.addPass(new EffectPass(camera, new SMAAEffect()));
+    if (q.sharpen) composer.addPass(new EffectPass(camera, new SharpenEffect(q.sharpen)));
     R.composer = composer;
     resize();
   }

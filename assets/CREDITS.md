@@ -51,6 +51,7 @@ package (`node_modules/@fontsource/*/LICENSE`).
 | three.js | 0.180.0 | MIT |
 | postprocessing (pmndrs) | 6.39.6 | Zlib |
 | n8ao (ambient occlusion) | 2.1.1 | ISC |
+| three-good-godrays (sun shafts) | 0.12.2 | MIT |
 | PeerJS (multiplayer transport) | 1.5.5 | MIT |
 | React / React DOM | 18.3.1 | MIT |
 | Vite + @vitejs/plugin-react (build only) | 5.4 / 4.7 | MIT |

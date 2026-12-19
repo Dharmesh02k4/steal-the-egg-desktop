@@ -75,6 +75,7 @@ export function mountGame() {
   let envRT = skyEnvironment(R.renderer, tex.flow, R.preset.lod ? 256 : 128); scene.environment = envRT.texture; scene.environmentIntensity = 0.58;
   const braziers = [];
   W.braziers.slice(0, 4).forEach((b) => { const l = new THREE.PointLight(0xff8a3a, 8, 9, 2); l.position.set(b.x, b.y + 0.3, b.z); scene.add(l); braziers.push(l); });
+  R.sun = sun;
   const applyQuality = (q) => {
     sun.castShadow = q.shadow > 0;
     sun.shadow.map?.dispose(); sun.shadow.map = null;

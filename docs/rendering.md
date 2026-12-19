@@ -36,6 +36,9 @@ To compare a separately served older build, run `npm run test:render -- http://1
 
 ## Rendering decisions
 
+- High and Ultra render the scene into a 4x multisampled buffer, so geometry edges are resolved before ambient occlusion, bloom and grading; SMAA remains the fallback where multisampling is unavailable. A final sharpening pass (Medium and up) restores detail lost to resolution scaling and clamps each pixel to the range of its neighbours, so it cannot ring.
+- High and Ultra add shafts of sunlight (three-good-godrays) marched against the sun's shadow map: 40 steps on High, 64 on Ultra. The shafts take the arena's sun colour. None of this was measured on a GPU; in software rendering High at 1280 x 720 dropped from about 2.0 to 1.4 frames per second.
+
 - Low uses diffuse terrain lighting, two dominant-axis texture samples and a baked contact map. A constant sky and lava ambient term stands in for the environment map there. Medium and higher blend material detail across all three axes and add one low-frequency sample that breaks up tiling. The flow texture for clouds and lava is generated once. Opaque geometry fills depth before the lava and sky draw.
 - The baked surfaces are dark basalt (ridged relief, cooling joints, vesicles), weathered ashlar with thin sooty joints, and silvered timber. Cliff sides stretch the texture vertically, darken with bedding and scorch near the lava. Ash settles in the hollows of the height map. Lava light reaches only faces that look down at the lake and falls off within a few metres.
 - The lava lake is a dark crust broken by thin incandescent seams along plate boundaries, with a blackbody colour ramp and wider seams over upwelling zones. Distance haze fades the crust and leaves the seams visible. Only the seams exceed the bloom threshold.
