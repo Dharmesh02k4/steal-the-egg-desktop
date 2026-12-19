@@ -35,7 +35,8 @@ export function mountGame() {
   let prefs = loadPrefs(), look = loadLook();
   const touch = matchMedia('(pointer: coarse)').matches;
   if (!CONFIG.graphics[prefs.quality]?.pixelRatio) {
-    prefs.quality = defaultQuality(touch, navigator.hardwareConcurrency || 4, navigator.deviceMemory || 4);
+    // The desktop app targets gaming PCs: start on High there; the web build still probes the device.
+    prefs.quality = globalThis.eggDesktop?.desktop ? 'high' : defaultQuality(touch, navigator.hardwareConcurrency || 4, navigator.deviceMemory || 4);
   }
   const qOverride = new URLSearchParams(location.search).get('quality');
   if (CONFIG.graphics[qOverride]?.pixelRatio) prefs.quality = qOverride;

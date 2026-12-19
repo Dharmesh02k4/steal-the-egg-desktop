@@ -1,6 +1,19 @@
-# Steal the Egg — Caldera Heist (v2)
+# Steal the Egg — PC desktop edition
 
-Play **1v1, 2v2, 3v3 or 4v4** in your browser. Pick an arena and team size before Quick Play or Create Room. The host can also change them in the lobby. Guests see the host's choices and ready up again when the rules change.
+A 1v1 to 4v4 heist game for Windows and Linux, packaged as a desktop application for Steam and the Epic Games Store. It starts fullscreen on the High preset, plays with mouse and keyboard or a controller, and hosts online rooms peer-to-peer or through the dedicated server in `server/`.
+
+```bash
+npm install
+npm start              # build and launch the desktop game (EGG_WINDOWED=1 for a window)
+npm run dist:win       # release/win-unpacked/Steal the Egg.exe and an installer
+npm run dist:linux     # release/linux-unpacked and an AppImage (Steam Deck)
+```
+
+[Publishing on Steam and Epic](docs/publishing.md) · [Desktop shell and server setup](docs/desktop-and-server.md) · [Plan for a native Unreal Engine 5 version](nextgen/README.md)
+
+The game is rendered by Chromium's GPU process inside the application (Electron), so it runs on the graphics card like any other PC game, but it is built with web technology. A native-engine version does not exist yet; `nextgen/` holds the plan and prompts for building one.
+
+Pick an arena and team size before Quick Play or Create Room. The host can also change them in the lobby.
 
 ![Emerald Jungle in a two-player team match](docs/screenshots/jungle-heist.jpg)
 

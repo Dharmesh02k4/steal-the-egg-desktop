@@ -34,7 +34,7 @@ function startSteam() {
 function createWindow() {
   const win = new BrowserWindow({
     width: 1600, height: 900, minWidth: 960, minHeight: 540, backgroundColor: '#120806', autoHideMenuBar: true, show: false,
-    fullscreen: !!settings.fullscreen, title: 'Steal the Egg',
+    fullscreen: settings.fullscreen !== false && !process.env.EGG_WINDOWED, title: 'Steal the Egg',
     webPreferences: {
       preload: join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false,
       additionalArguments: ['--egg-server=' + serverUrl, '--egg-steam=' + (steam ? steam.localplayer.getName() : '')],
