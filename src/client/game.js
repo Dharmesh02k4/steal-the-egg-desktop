@@ -22,6 +22,7 @@ import { createHud, esc } from './hud.js';
 import { openSession, predict, selfRender, interpolate, selfPlayer } from './session.js';
 import { store, actions, save, loadPrefs, loadLook } from '../ui/store.js';
 import { TEAM_COLORS, pose } from './characterModel.js';
+import { createRagdoll } from './ragdoll.js';
 
 const G = CONFIG.arena.ground;
 const TEAM_NAME = { A: 'Obsidian', B: 'Jade' };
@@ -737,7 +738,7 @@ export function mountGame() {
     raf = requestAnimationFrame(frame);
   });
   addEventListener('pointerdown', () => audio.unlock(), { once: true });
-  window.__egg = { R, S: () => S, store, actions, input, cam, anim: { pose }, get arena() { return A; }, F, fxEvent, aimDir };
+  window.__egg = { R, S: () => S, store, actions, input, cam, anim: { pose, createRagdoll }, get arena() { return A; }, F, fxEvent, aimDir };
 
   return () => {
     disposed = true; cancelAnimationFrame(raf);

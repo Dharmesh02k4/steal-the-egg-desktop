@@ -51,7 +51,7 @@ package (`node_modules/@fontsource/*/LICENSE`).
 | three.js | 0.180.0 | MIT |
 | postprocessing (pmndrs) | 6.39.6 | Zlib |
 | n8ao (ambient occlusion) | 2.1.1 | ISC |
-| three-good-godrays (sun shafts) | 0.12.2 | MIT |
+| three-good-godrays (sun shafts) | 0.12.2 | Zlib |
 | PeerJS (multiplayer transport) | 1.5.5 | MIT |
 | React / React DOM | 18.3.1 | MIT |
 | Vite + @vitejs/plugin-react (build only) | 5.4 / 4.7 | MIT |
@@ -64,6 +64,7 @@ package (`node_modules/@fontsource/*/LICENSE`).
 |---|---|
 | Character assembly from the people file (skin, hair, team and accent tints), skeleton, action poses and cloth animation | `src/client/characterModel.js` |
 | Clip blending, stride matching, travel-direction turn and foot adjustment | `src/client/motion.js` |
+| Ragdoll for busted and eliminated players | `src/client/ragdoll.js` |
 | Ropes, bridges, islands, ruins, volcano, caldera rim and placement of Blender props | `src/client/players.js`, `fx.js`, `world.js`, `lavaSky.js` |
 | PBR basalt, weathered stone block and aged timber textures (albedo, normal, roughness, AO), baked on the GPU at load | `src/client/materials.js` |
 | Crusted lava lake, dusk sky, eruption column and environment lighting (procedural "HDRI" rendered to a PMREM cube) | `src/client/lavaSky.js` |

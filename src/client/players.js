@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { prop } from './collection.js';
 import { buildCharacter, disposeRig, pose, kick, landed, TEAM_COLORS, EMBER } from './characterModel.js';
+import { createRagdoll } from './ragdoll.js';
 import { ROLE, LIFE } from '../shared/protocol.js';
 import { CONFIG } from '../shared/game.config.ts';
 
@@ -46,6 +47,7 @@ export function createPlayers(R, labelsEl) {
     e.gun?.removeFromParent();
     e.gun = null;
     e.gunKind = -1;
+    e.rag = null; e.rig.mesh.frustumCulled = true;
     e.rig.mesh.removeFromParent();
     if (cache.has(e.key)) disposeRig(cache.get(e.key));
     cache.set(e.key, e.rig);
@@ -112,9 +114,14 @@ export function createPlayers(R, labelsEl) {
     list.forEach((e, i) => {
       const v = views[i], r = e.rig;
       if (!v || !r) return;
-      const hidden = v.life === LIFE.RESPAWNING || v.life === LIFE.ELIMINATED || v.life === LIFE.ESCAPED || o.hidden?.(i);
-      r.mesh.visible = !hidden; e.shadow.visible = !hidden;
-      if (hidden) { e.goo.visible = false; if (e.tag) e.tag.style.display = 'none'; e.anim.tagVisible = false; return; }
+      // A busted or eliminated player drops as a ragdoll where they stood before the body is cleared.
+      const gone = v.life === LIFE.RESPAWNING || v.life === LIFE.ELIMINATED, was = e.anim;
+      if (gone && was.gone === false && !o.menu) { e.rag = createRagdoll(r, { x: was.vx || 0, y: Math.max(was.vy || 0, 1.5), z: was.vz || 0 }, was.floor ?? r.mesh.position.y, i + 1); e.ragT = 0; r.mesh.frustumCulled = false; }
+      was.gone = gone;
+      if (e.rag && (!gone || (e.ragT += o.dt) > 2.8)) { e.rag = null; r.mesh.frustumCulled = true; }
+      const hidden = (gone && !e.rag) || v.life === LIFE.ESCAPED || o.hidden?.(i);
+      r.mesh.visible = !hidden; e.shadow.visible = !hidden && !e.rag;
+      if (hidden || e.rag) { e.goo.visible = false; r.xray.visible = false; if (e.tag) e.tag.style.display = 'none'; e.anim.tagVisible = false; e.rag?.step(o.dt); return; }
       r.mesh.position.set(v.x, v.y, v.z);
       r.mesh.rotation.y = v.facing;
       const a = e.anim;
@@ -124,7 +131,7 @@ export function createPlayers(R, labelsEl) {
       a.facing = v.facing;
       a.mantle = v.mantle ? Math.min(1, (a.mantle || 0) + o.dt / CONFIG.move.mantleSec) : 0;
       if (a.grounded === false && v.grounded) landed(r, Math.abs(a.vy || 0));
-      a.grounded = v.grounded; a.vy = v.vy;
+      a.grounded = v.grounded; a.vy = v.vy; a.vx = v.vx; a.vz = v.vz; a.floor = v.ground ?? v.y;
       if (v.act !== a.act) { a.actAge = 0; a.act = v.act; if (v.act === 2) kick(r); } else a.actAge = (a.actAge || 0) + o.dt;
       const rel = Math.atan2(Math.sin(v.yaw + Math.PI - v.facing), Math.cos(v.yaw + Math.PI - v.facing));
       const aiming = v.act === 2 || (i === o.me && o.aiming);

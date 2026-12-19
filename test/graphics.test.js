@@ -247,3 +247,27 @@ test('clips drive the legs: strides alternate, speed sets the cadence and backpe
   assert.ok(Math.abs(left.y - rig.dim.ankle) < .04 && Math.abs(right.y - rig.dim.ankle) < .04, 'idle stands on the ground');
   disposeRig(rig);
 });
+
+test('a ragdoll falls to the floor, keeps its limb lengths and comes to rest', async () => {
+  const { createRagdoll } = await import('../src/client/ragdoll.js');
+  const rig = buildCharacter({}, 'A', 0, false);
+  rig.mesh.position.set(3, 5, -2); rig.mesh.rotation.y = 1.1;
+  for (let i = 0; i < 30; i++) pose(rig, { speed: 4.5, forward: 4.5, actAge: 1 }, i / 60, 1 / 60);
+  const rag = createRagdoll(rig, { x: 3, y: 2, z: -1 }, 5, 4), P = rag.points;
+  const length = (i, j) => Math.hypot(P[i * 3] - P[j * 3], P[i * 3 + 1] - P[j * 3 + 1], P[i * 3 + 2] - P[j * 3 + 2]);
+  const thigh = length(9, 10), spine = length(0, 1);
+  for (let i = 0; i < 150; i++) rag.step(1 / 60);
+  const before = Array.from(P);
+  for (let i = 0; i < 30; i++) rag.step(1 / 60);
+  let top = -Infinity, low = Infinity, drift = 0;
+  for (let i = 0; i < P.length; i += 3) { top = Math.max(top, P[i + 1]); low = Math.min(low, P[i + 1]); drift = Math.max(drift, Math.abs(P[i] - before[i]), Math.abs(P[i + 2] - before[i + 2])); }
+  assert.ok(low >= 5 && top < 5.75, 'the body lies on the floor');
+  assert.ok(drift < .05, 'and has stopped sliding');
+  assert.ok(Math.abs(length(9, 10) - thigh) < .02 && Math.abs(length(0, 1) - spine) < .02, 'sticks keep their length');
+  for (const b of rig.mesh.skeleton.bones) assert.ok(Number.isFinite(b.quaternion.x) && Math.abs(b.quaternion.length() - 1) < 1e-3, b.name);
+  rig.mesh.updateMatrixWorld(true);
+  const base = rig.base.getWorldPosition(new THREE.Vector3()), head = rig.head.getWorldPosition(new THREE.Vector3());
+  assert.ok(Math.hypot(base.x - P[0], base.y - P[1], base.z - P[2]) < 1e-3, 'the skinned pelvis sits on the simulated one');
+  assert.ok(Math.hypot(head.x - P[6], head.y - P[7], head.z - P[8]) < .45, 'and the head stays near its point; the spine keeps its bind shape');
+  disposeRig(rig);
+});

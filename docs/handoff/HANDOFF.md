@@ -27,7 +27,7 @@ Update this list after every task.
   - Gamepad: `src/client/input.js` (`I.gamepad(dt)`, `I.rumble`), standard mapping, verified with a simulated pad in Chromium. Menus are not navigable by controller.
   - Not done: steamworks.js integration beyond the guarded hook in `desktop/main.js`, app icon, code signing, matchmaking/quick-play queue on the server, in-game UI for choosing a server.
 - [ ] Rendering and world art pass. Done so far in `src/client/renderer.js` + `CONFIG.graphics`: 4x MSAA and sun shafts on High/Ultra, sharpening on Medium and up. Not done: three 0.187 upgrade, cascaded shadows, atmosphere/volumetric clouds (working prototype in `spike/render-probe/main.js`), denser vegetation, PBR textures for terrain, skin/eye/hair shading for characters (sources in `research/assets-characters.md`).
-- [ ] Cosmetic physics (ragdolls, props).
+- [x] Ragdolls: `src/client/ragdoll.js` (Verlet joints and sticks, no dependency), started in `src/client/players.js` when a player becomes RESPAWNING or ELIMINATED. Flat floor only. Not done: collision with the arena, physical props and debris, cloth; Rapier was not added.
 - [ ] Verification pass, docs, credits.
 - [ ] Ask the owner to allow the blocked asset sites, then a photoscanned texture pass.
 
