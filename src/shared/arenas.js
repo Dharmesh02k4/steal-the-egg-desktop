@@ -13,6 +13,7 @@ export const ARENAS = [
   { id: 'eclipse', name: 'Obsidian Eclipse', width: 6, paths: [3], ramps: [0, 2], gap: 2.2 },
   { id: 'mist', name: 'Cloud Forest', width: 4.2, paths: [0, 1, 3], ramps: [0, 2], gap: 1.5 },
   { id: 'bloom', name: 'Blossom Summit', width: 5.4, paths: [1, 3], ramps: [0, 1, 2, 3], gap: 1.7 },
+  { id: 'harbor', name: 'Sunlit Harbor', width: 5.6, paths: [0, 2, 3], ramps: [0, 1, 2, 3], gap: 1.45 },
 ];
 export const arenaSpec = (id) => ARENAS.find((a) => a.id === id) ?? ARENAS[0];
 export const SIZES = [1, 2, 3, 4];

@@ -21,6 +21,8 @@ export const habitats = {
   eclipse: habitat('crystal', 0xfc6331, 0x302536, 0x885865, 0x130d2a, 0xfd9568, .008, .55, 0),
   mist: habitat('hardwood', 0x519569, 0x49755a, 0xbdcfce, 0x5b819c, 0xe4f5ff, .015, .9, .65),
   bloom: habitat('hardwood', 0xffa8bb, 0x827354, 0xe3bfcc, 0x7e8cbb, 0xffe4d9, .009, .72, .8),
+  // The one arena on water: a clear day in a harbour, warm stone, palms, ships at anchor.
+  harbor: { ...habitat('palm', 0x6fb651, 0xd9ae7f, 0x9bcbf3, 0x1f6fd6, 0xfff1d2, .0021, .38, 1.2), sea: 'water' },
 };
 
 export function plantGrove(root, A, spires) {

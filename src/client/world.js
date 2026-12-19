@@ -6,6 +6,7 @@ import { habitats, plantGrove } from './biomes.js';
 import { CONFIG } from '../shared/game.config.ts';
 import { surfaceMaterial, worldUniforms } from './materials.js';
 import { HAZE, skyUniforms, createLava, createSky, createBackdrop, mulberry } from './lavaSky.js';
+import { createWater, createCoast, mooredShips } from './water.js';
 
 const G = CONFIG.arena.ground;
 
@@ -241,6 +242,10 @@ export function buildWorld(R, tex, A) {
   skyUniforms.uDay.value = h.tree ? 1 : 0;
   worldUniforms.uFloor.value.setHex(h.floor);
   worldUniforms.uCoverage.value = h.coverage;
+  const water = h.sea === 'water';
+  worldUniforms.uSea.value = water ? 1 : 0;
+  // Light bounced up from the sea: molten orange, or a faint blue from water.
+  worldUniforms.uLavaColor.value.setRGB(...(water ? [.05, .16, .2] : [1, .32, .06]));
   const root = new THREE.Group(), B = new Buckets();
   tex.contact = contactMap(A.solids);
   const mats = {
@@ -482,12 +487,13 @@ export function buildWorld(R, tex, A) {
   pebbles.castShadow = false; pebbles.receiveShadow = true;
   root.add(pebbles);
 
-  const lava = createLava(tex.flow);
+  const lava = water ? createWater(tex.flow) : createLava(tex.flow);
   root.add(lava);
   const sky = createSky(tex.flow);
   root.add(sky);
-  const backdrop = createBackdrop(tex.flow);
+  const backdrop = water ? createCoast(tex.flow) : createBackdrop(tex.flow);
   root.add(backdrop);
+  const float = water ? mooredShips(root, A.lava ?? 0) : null;
 
   const terrain = root.children.filter((o) => o.material?.userData.terrain)
     .map((mesh) => ({ mesh, material: mesh.material }));
@@ -514,12 +520,13 @@ export function buildWorld(R, tex, A) {
     }
     tex.contact.dispose();
   }
-  return { root, lava, sky, mats, braziers, vents, pedestals, dispose };
+  return { root, lava, sky, mats, braziers, vents, pedestals, float, dispose };
 }
 
 export function updateWorld(W, t, lavaLevel) {
   worldUniforms.uTime.value = t;
   worldUniforms.uLava.value = lavaLevel;
   W.lava.position.y = lavaLevel;
+  W.float?.(t, lavaLevel);
   W.mats.glow.emissiveIntensity = 0.85 + 0.15 * Math.sin(t * 2.3);
 }

@@ -72,6 +72,11 @@ export function mountGame() {
     hemi.color.setHex(h.tree ? h.haze : 0x9ea6b6);
     hemi.intensity = h.tree ? 1.06 : .55;
     fill.intensity = h.tree ? 1.08 : .42;
+    const water = h.sea === 'water';
+    lavaUp.intensity = water ? 0 : .5;
+    R.hazeScale = water ? 0 : 1;      // no heat shimmer over water
+    R.shaftScale = water ? .35 : 1;   // a clear day: thinner sun shafts
+    if (R.status) R.status.uniforms.get('uHaze').value = R.preset.haze ? R.hazeScale : 0;
   }
   lightArena();
   let envRT = skyEnvironment(R.renderer, tex.flow, R.preset.lod ? 256 : 128); scene.environment = envRT.texture; scene.environmentIntensity = 0.58;

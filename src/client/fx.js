@@ -175,6 +175,7 @@ void main(){ float s = .5 + .5 * sin(vU.y * 40. + uTime * 6.);
 
   // Ambient ash and embers around the camera.
   F.ambient = (cam, dt, eruption) => {
+    if (worldUniforms.uSea.value && eruption < .05) return;      // no embers or ash over open water
     const n = (2 + eruption * 6) * add.scale, jitter = Math.random();
     for (let i = 0; i < Math.floor(n * dt * 30 + jitter); i++) {
       const x = cam.x + (Math.random() - 0.5) * 60, z = cam.z + (Math.random() - 0.5) * 60;

@@ -126,7 +126,7 @@ export function createRenderer(canvas) {
     const status = new StatusEffect(q.haze);
     status.uniforms.get('uLava').value = CONFIG.arena.lava;
     if (R.status) for (const [key, u] of R.status.uniforms) status.uniforms.get(key).value = u.value;
-    status.uniforms.get('uHaze').value = q.haze ? 1 : 0;
+    status.uniforms.get('uHaze').value = q.haze ? (R.hazeScale ?? 1) : 0;
     R.status = status;
     R.composer?.dispose();
     // Multisampling resolves geometry edges before any post effect sees them; SMAA is the fallback.
@@ -136,7 +136,7 @@ export function createRenderer(canvas) {
     R.godrays = null;
     if (q.godrays && hdr && R.sun?.castShadow) {
       // Shafts of sunlight through the scenery, marched against the sun's own shadow map.
-      R.godrays = new GodraysPass(R.sun, camera, { density: .0045, maxDensity: .38, distanceAttenuation: 1.6, edgeStrength: 2, edgeRadius: 2, color: R.sun.color, raymarchSteps: R.quality === 'ultra' ? 64 : 40, blur: true, gammaCorrection: false });
+      R.godrays = new GodraysPass(R.sun, camera, { density: .0045 * (R.shaftScale ?? 1), maxDensity: .38 * (R.shaftScale ?? 1), distanceAttenuation: 1.6, edgeStrength: 2, edgeRadius: 2, color: R.sun.color, raymarchSteps: R.quality === 'ultra' ? 64 : 40, blur: true, gammaCorrection: false });
       composer.addPass(R.godrays);
     }
     if (q.ao && hdr) {

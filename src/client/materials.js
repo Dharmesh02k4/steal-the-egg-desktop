@@ -160,6 +160,7 @@ export const worldUniforms = {
   uFloor: { value: new THREE.Color() }, uCoverage: { value: 0 },
   uLava: { value: 0 }, uLavaGlow: { value: 1 }, uTime: { value: 0 }, uAsh: { value: 0 },
   uLavaColor: { value: new THREE.Color(1.0, 0.32, 0.06) },
+  uSea: { value: 0 },      // 0 lava, 1 water (Sunlit Harbor)
 };
 
 /**

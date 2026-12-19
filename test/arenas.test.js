@@ -18,7 +18,7 @@ function host(options) {
 }
 
 test('all arenas have connected routes, supported spawns and continuous causeways', () => {
-  assert.equal(new Set(ARENAS.map((a) => a.id)).size, 12);
+  assert.equal(new Set(ARENAS.map((a) => a.id)).size, 13);
   const layouts = new Set();
   for (const spec of ARENAS) {
     const A = arena(spec.id), W = world(spec.id);
@@ -38,7 +38,7 @@ test('all arenas have connected routes, supported spawns and continuous causeway
       }
     }
   }
-  assert.equal(layouts.size, 12);
+  assert.equal(layouts.size, 13);
 });
 
 test('1v1 through 4v4 retain the chosen arena, fill open slots, scale eggs and swap carriers', () => {

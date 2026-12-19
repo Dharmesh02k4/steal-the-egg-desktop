@@ -27,6 +27,14 @@ python tools/people/build.py mh/anny/data/mpfb2      # needs numpy, pillow and b
 
 [tools/terrain.py](../tools/terrain.py) downloads the 1K maps and packs each set into two WebP files in [terrain/](terrain): albedo with occlusion, and normal with roughness and height. Albedo is rescaled to the brightness of the generated texture it replaces. Low and Medium keep the generated textures.
 
+## Sunlit Harbor
+
+| Asset | Source | License |
+|---|---|---|
+| Sailing ship: `dutch_ship_medium` | [Poly Haven](https://polyhaven.com/a/dutch_ship_medium) | CC0 1.0 |
+
+[tools/harbor.py](../tools/harbor.py) decimates the ship to 29,000 triangles, drops its normal maps and writes [harbor.glb](harbor.glb) (1.9 MiB, fetched only when the harbour is built). The water, the coastal hills and the town are shaders in `src/client/water.js`.
+
 ## Animation
 
 | Asset | Source | License |

@@ -6,9 +6,11 @@ Play **1v1, 2v2, 3v3 or 4v4** in your browser. Pick an arena and team size befor
 
 ## Arenas
 
-Emerald Jungle is the default. The original Caldera Nest remains available alongside Glacier Crown, Sunken Oasis, Cedar Highlands, Amethyst Rift, Red Rock Canyon, Coral Lagoon, Amber Vale, Obsidian Eclipse, Cloud Forest and Blossom Summit.
+Emerald Jungle is the default. The original Caldera Nest remains available alongside Glacier Crown, Sunken Oasis, Cedar Highlands, Amethyst Rift, Red Rock Canyon, Coral Lagoon, Amber Vale, Obsidian Eclipse, Cloud Forest, Blossom Summit and Sunlit Harbor.
 
-All 12 share the four vaults, central Nest and rising lava. Bridge widths, paths across the diagonals, gaps and altar ramps vary. For example, Jungle has two diagonal causeways and Oasis has four. The same layout drives the rendered terrain, collision, bot paths and minimap.
+Sunlit Harbor is the one arena on water: a clear day in a bay with rippled, reflective water, green coastal hills with a town along the shore, and sailing ships at anchor. The rules are unchanged; falling into the water eliminates a player the way lava does, and the tide rises in the Escape. The HUD still says lava there.
+
+All 13 share the four vaults, central Nest and rising lava. Bridge widths, paths across the diagonals, gaps and altar ramps vary. For example, Jungle has two diagonal causeways and Oasis has four. The same layout drives the rendered terrain, collision, bot paths and minimap.
 
 ## Graphics and performance
 
