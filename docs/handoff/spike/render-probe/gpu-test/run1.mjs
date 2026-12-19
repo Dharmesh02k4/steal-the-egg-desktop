@@ -1,0 +1,15 @@
+import { chromium } from '/home/user/steal-the-egg/node_modules/playwright/index.mjs';
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+const R = '/tmp/claude-0/s/479615911962/scratchpad/research';
+const roots = { '/realism/': `${R}/pk/realism/package/dist/`, '/three/': `${R}/pk/three187/package/`, '/pp/': '/home/user/steal-the-egg/node_modules/postprocessing/build/', '/n8ao/': `${R}/pk/n8ao/package/dist/`, '/': `${R}/gpu-test/site/` };
+const server = http.createServer((req, res) => { const u = new URL(req.url, 'http://x'); let file = null; for (const [pre, dir] of Object.entries(roots)) if (u.pathname.startsWith(pre)) { file = path.join(dir, u.pathname.slice(pre.length)); break; } if (!file || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.statusCode = 404; return res.end('nf'); } res.setHeader('content-type', file.endsWith('.html') ? 'text/html' : 'text/javascript'); fs.createReadStream(file).pipe(res); });
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium_headless_shell', args: (process.env.FLAGS || '--enable-unsafe-webgpu --use-angle=vulkan --enable-features=Vulkan --disable-vulkan-surface').split(' ') });
+const page = await browser.newPage({ viewport: { width: +process.env.W || 844, height: +process.env.H || 390 } });
+const logs = []; page.on('console', (m) => logs.push(m.type() + ': ' + m.text().slice(0, 400))); page.on('pageerror', (e) => logs.push('PAGEERROR ' + String(e).slice(0, 400)));
+await page.goto(`http://127.0.0.1:${server.address().port}/${process.argv[2]}`);
+await page.waitForFunction(() => window.__result, null, { timeout: 240000 });
+const r = await page.evaluate(() => window.__result);
+if (process.argv[3]) await page.screenshot({ path: process.argv[3] });
+console.log(typeof r.tsl === 'string' ? r.tsl : JSON.stringify(r, null, 1)); if (logs.length) console.log('LOGS', logs.slice(0, 12));
+await browser.close(); server.close();
