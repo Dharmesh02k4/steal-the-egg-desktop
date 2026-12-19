@@ -55,6 +55,8 @@ package (`node_modules/@fontsource/*/LICENSE`).
 | React / React DOM | 18.3.1 | MIT |
 | Vite + @vitejs/plugin-react (build only) | 5.4 / 4.7 | MIT |
 | Playwright (browser tests only) | 1.62.1 | Apache-2.0 |
+| ws (dedicated server only) | 8.x | MIT |
+| Electron, electron-builder (desktop build only) | 45 / 26 | MIT |
 
 ## Generated in-game (this project's own work)
 | What | Where |

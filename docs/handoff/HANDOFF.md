@@ -23,7 +23,8 @@ Update this list after every task.
 - [x] Clip-driven character animation. `tools/anim/build.py` retargets 19 clips straight onto the existing 18-bone skeleton and writes `assets/motion.bin`; `src/client/motion.js` blends them (idle/walk/run/sprint with stride matching, hips turned toward travel for strafe and backpedal, air/fall/landing, crawl, mantle, interact, dizzy, emotes) on top of the old procedural pose, which still supplies arms for aim/carry/tag/status, the cape and foot offsets. `npm test` (33) and `npm run test:render` pass. `node tools/anim-shots.mjs <dir>` renders every state for review.
   - Not done: full 53-bone skeleton export (fingers, toes, clavicles), strafe/backwards run clips, a dash roll, an emote wheel (clips `cheer, clap, dance, dab, greet` are already in the pack; needs an input and a field in the player frame), facial animation.
   - Movement tuning in `src/shared/movement.js` was left alone: its numbers are pinned by `test/movement.test.js`.
-- [ ] Dedicated server + Electron desktop shell.
+- [x] Dedicated server (`server/index.js`, `test/server.test.js`, `Dockerfile`) and Electron shell (`desktop/`, `npm run dist:win` builds `release/win-unpacked` on Linux). See `docs/desktop-and-server.md`.
+  - Not done: gamepad input (needed for Steam Deck), steamworks.js integration beyond the guarded hook in `desktop/main.js`, app icon, code signing, matchmaking/quick-play queue on the server, in-game UI for choosing a server.
 - [ ] Rendering and world art pass.
 - [ ] Cosmetic physics (ragdolls, props).
 - [ ] Verification pass, docs, credits.

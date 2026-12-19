@@ -70,6 +70,10 @@ npm run preview
 Vercel: push the repo and import it (Vite is auto-detected), or `npx vercel --prod`. Multiplayer is peer-to-peer
 (PeerJS, same as v1): the host's tab runs the room in a Web Worker, so no game server is needed. Keep the host tab open.
 
+## Desktop app and dedicated server
+
+`npm run desktop` runs the game in an Electron window and `npm run dist:win` builds the Windows folder for Steam. `npm run server` starts a dedicated server that hosts rooms instead of a player's browser tab. [Setup, configuration and the remaining Steam steps](docs/desktop-and-server.md).
+
 ## Code map
 | Path | What |
 |---|---|
@@ -79,6 +83,7 @@ Vercel: push the repo and import it (Vite is auto-detected), or `npx vercel --pr
 | `src/shared/match.js` | Authoritative match: phases, eggs, weapons, status effects, zones, extraction, hazards, scoring. |
 | `src/shared/bots.js` | Nav-graph bots with jump links; same input commands as players. |
 | `src/engine/transport.js` | PeerJS / BroadcastChannel transport, local Quick Play authority and `?lag` simulation. |
+| `server/index.js`, `desktop/` | Dedicated WebSocket server and the Electron shell. |
 | `src/engine/createRoom.js`, `roomWorker.js` | v1 room lifecycle (join, tokens, lobby, pause, rate limits) running the v2 match. |
 | `src/client/motion.js`, `tools/anim/` | Animation clips: the retargeting tool and the runtime that blends them. |
 | `src/client/*` | Renderer + post FX, procedural materials, world, lava/sky, characters, FX, camera, input, audio, HUD, session (prediction / interpolation), game controller. |

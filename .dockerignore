@@ -1,0 +1,8 @@
+node_modules
+dist
+release
+.git
+docs
+tools
+assets/*.blend
+test-results

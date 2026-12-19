@@ -9,7 +9,16 @@ import { createRoom, ROOM_VERSION, SEATS } from './createRoom.js';
 const LAG = (() => { try { return Math.max(0, Math.min(1000, Number(new URLSearchParams(location.search).get('lag')) || 0)); } catch { return 0; } })();
 const lagged = (fn) => (LAG ? (...a) => setTimeout(() => fn(...a), LAG / 2) : fn);
 
-const SERVER_MODE=false;
+// A dedicated server replaces the peer-to-peer host when one is configured: ?server=wss://host, the
+// desktop shell's setting, or VITE_SERVER_URL at build time. Solo Quick Play always stays local.
+const SERVER_URL = (() => {
+  try {
+    const fromQuery = new URLSearchParams(location.search).get('server');
+    const url = fromQuery ?? globalThis.eggDesktop?.serverUrl ?? import.meta.env?.VITE_SERVER_URL ?? '';
+    return /^wss?:\/\/[^\s]+$/.test(url) ? url.replace(/\/+$/, '') : '';
+  } catch { return ''; }
+})();
+const SERVER_MODE=!!SERVER_URL;
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',validCode=s=>/^[A-HJ-NP-Z2-9]{6}$/.test(s);
 const randomID=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>alphabet[v%32]).join('');
 function directAuthority(code,onMessage,onDrop,localOnly=false){
@@ -104,7 +113,7 @@ function connectRoom(start,onmessage,status,fail){
   retry=setTimeout(()=>{retry=null;attempt()},1150)
  }
  function useSocket(){
-  mode='server';let ws=wire=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/rooms/'+code);
+  mode='server';let ws=wire=new WebSocket(SERVER_URL+'/rooms/'+code);
   ws.onopen=()=>{if(wire===ws)send(hello())};
   ws.onmessage=e=>{if(wire!==ws||e.data.length>24000)return;try{receive(JSON.parse(e.data))}catch(err){console.error(err)}};
   ws.onclose=()=>{if(wire===ws)lost('Cannot reach the game server. Check your connection.')};
@@ -238,4 +247,4 @@ export function localRoom(start, onmessage, fail) {
  return { send, stop };
 }
 
-export { connectRoom, directAuthority, validCode, randomID, SERVER_MODE, LAG };
+export { connectRoom, directAuthority, validCode, randomID, SERVER_MODE, SERVER_URL, LAG };
